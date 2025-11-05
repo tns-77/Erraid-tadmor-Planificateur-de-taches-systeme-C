@@ -1,6 +1,16 @@
 # Projet_L3_SE
 
+## Composition de l'Équipe
 
+Ce projet est réalisé par l'équipe suivante :
+
+| Nom | Prénom | Rôle GitLab |
+| :--- | :--- | :--- |
+| NANTHAGOPALAN | Thanus | Propriétaire |
+| TALBI | Anis | Developer |
+| BOUNZOU | Kenz | Developer |
+
+---
 
 ## Getting started
 
