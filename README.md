@@ -7,8 +7,8 @@ Ce projet est réalisé par l'équipe suivante :
 | Nom | Prénom | Rôle GitLab |
 | :--- | :--- | :--- |
 | NANTHAGOPALAN | Thanus | Propriétaire |
-| TALBI | Anis | Developer |
-| BOUNZOU | Kenz | Developer |
+| TALBI | Anis | Propriétaire |
+| BOUNZOU | Kenz | Propriétaire |
 
 ---
 
