@@ -66,3 +66,12 @@ void arguments_free(Arguments *a) {
         a->argv = NULL;
     }
 }
+
+void print_arguments(const Arguments *a) {
+    if (a != NULL) {
+        printf("argc : %u\n", a->argc);
+        for (int i = 0; i < a->argc; i++) {
+            printf("argv[%i] : %s\n", i, (char *) (a->argv[i]).data);
+        }
+    }
+}
