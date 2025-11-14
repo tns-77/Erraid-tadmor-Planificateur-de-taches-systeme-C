@@ -2,9 +2,9 @@
  * Timing.c
  *
  * Ce module gère la lecture, l’écriture et l’affichage des timings,
- * qui représentent les horaires d’exécution d’une tâche (comme dans cron).
+ * qui représentent les horaires d’exécution d’une tâche .
  * 
- * Structure timing_t :
+ * Structure timing :
  *   - uint64_t minutes    : 60 bits pour les minutes (0-59)
  *   - uint32_t hours      : 24 bits pour les heures (0-23)
  *   - uint8_t  daysOfWeek : 7 bits pour les jours de la semaine (0=dim, 6=sam)
@@ -30,7 +30,7 @@
 /**
  * Lecture d’un timing depuis un fichier (13 octets au total).
  */
-int read_timing(int fd, timing_t *t) {
+int read_timing(int fd, timing *t) {
     if (!t) return -1;
     t->minutes = read_uint64(fd);
     t->hours = read_uint32(fd);
@@ -41,7 +41,7 @@ int read_timing(int fd, timing_t *t) {
 /**
  * Écriture d’un timing dans un fichier (13 octets).
  */
-int write_timing(int fd, const timing_t *t) {
+int write_timing(int fd, const timing *t) {
     if (!t) return -1;
     write_uint64(fd, t->minutes);
     write_uint32(fd, t->hours);
@@ -52,7 +52,7 @@ int write_timing(int fd, const timing_t *t) {
 /**
  * Affiche le timing brut (en hexadécimal).
  */
-void print_timing(const timing_t *t) {
+void print_timing(const timing *t) {
     printf("MINUTES:     0x%016lX\n", t->minutes);
     printf("HOURS:       0x%08X\n", t->hours);
     printf("DAYSOFWEEK:  0x%02X\n", t->daysOfWeek);
@@ -61,7 +61,7 @@ void print_timing(const timing_t *t) {
 /**
  * Affiche le timing sous forme lisible 
  */
-void print_timing_human(const timing_t *t) {
+void print_timing_human(const timing *t) {
     printf("Minutes: ");
     for (int i = 0; i < 60; i++)
         if ((t->minutes >> i) & 1ULL) printf("%d,", i);
@@ -77,10 +77,10 @@ void print_timing_human(const timing_t *t) {
 /**
  * Génère un timing depuis des listes d’indices actifs.
  */
-timing_t make_timing_from_lists(const int *minutes, int nb_min,
+timing make_timing_from_lists(const int *minutes, int nb_min,
                                 const int *hours, int nb_hours,
                                 const int *days, int nb_days) {
-    timing_t t = {0};
+    timing t = {0};
     for (int i = 0; i < nb_min; i++)
         t.minutes |= (1ULL << minutes[i]);
     for (int i = 0; i < nb_hours; i++)

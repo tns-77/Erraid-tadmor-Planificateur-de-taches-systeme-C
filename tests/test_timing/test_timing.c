@@ -35,7 +35,7 @@ void display_timing_file(const char *path, const char *task_name) {
         return;
     }
 
-    timing_t t;
+    timing t;
     if (read_timing(fileno(f), &t) != 0) {
         printf("Erreur lecture timing: %s\n", path);
         fclose(f);
