@@ -31,4 +31,7 @@ timing make_timing_from_lists(const int *minutes, int nb_min,
                                 const int *hours, int nb_hours,
                                 const int *days, int nb_days);
 
+
+void timing_reset(timing *t);
+
 #endif
