@@ -6,9 +6,7 @@ test_string:
   image: gcc:latest
   script:
     - echo "Compilation de test_string..."
-    - gcc -Wall -Wextra -g -o Tests/test_string/test_string \
-        Tests/test_string/test_string.c \
-        Serialisation/String.c
+    - gcc -Wall -Wextra -g -o Tests/test_string/test_string Tests/test_string/test_string.c Serialisation/String.c
     - echo "Exécution des tests String..."
     - ./Tests/test_string/test_string
 
@@ -17,9 +15,6 @@ test_arguments:
   image: gcc:latest
   script:
     - echo "Compilation de test_arguments..."
-    - gcc -Wall -Wextra -g -o Tests/test_arguments/test_arguments \
-        Tests/test_arguments/test_arguments.c \
-        Serialisation/Arguments.c \
-        Serialisation/String.c
+    - gcc -Wall -Wextra -g -o Tests/test_arguments/test_arguments Tests/test_arguments/test_arguments.c Serialisation/Arguments.c Serialisation/String.c
     - echo "Exécution des tests Arguments..."
     - ./Tests/test_arguments/test_arguments Tests/test_arguments/argv
