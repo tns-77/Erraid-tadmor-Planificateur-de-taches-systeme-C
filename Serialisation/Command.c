@@ -2,13 +2,14 @@
 #include "integers.h"
 #include <stdlib.h>
 #include <unistd.h>
-#include <asm-generic/fcntl.h>
 #include <dirent.h>
 #include <string.h>
 #include <ctype.h>
 #include <limits.h>
-#include <linux/limits.h>
 #include <sys/stat.h>
+#include <stdio.h>     
+#include <fcntl.h>      
+#include <unistd.h>
 
 
 
@@ -53,7 +54,7 @@ command *command_load_from_directory(const char *dir){
         fd = open(path, O_RDONLY);
 
         if (fd >= 0) {
-            make_arguments_fd(fd, cmd->args);
+            make_arguments_fd(fd, &cmd->args);
             close(fd);
         }
 
@@ -133,26 +134,21 @@ command *command_load_from_directory(const char *dir){
 /*
 Libère une structure command et ses sous-commandes récursivement.
 Retourne 0 si tout s'est bien passé, -1 en cas d'erreur.*/
-int command_free(command *cmd)
-{
-    if (!cmd) return -1;  
-    int ret = 0;
+int command_free(command *cmd){
+    if (!cmd) return -1;
 
     if (cmd->type == TYPE_SIMPLE) {
-        if (arguments_free(cmd->args) != 0) {  
-            ret = -1;
-        }
+        arguments_free(&cmd->args);
     } else {
         for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-            if (command_free(&cmd->cmds[i]) != 0) {
-                ret = -1;  
-            }
+            command_free(&cmd->cmds[i]);
         }
         free(cmd->cmds);
     }
 
     free(cmd);
-    return ret;
+    return 0;
 }
+
 
 
