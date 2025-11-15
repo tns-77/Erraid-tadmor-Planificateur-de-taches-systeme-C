@@ -32,10 +32,10 @@ Task *make_task(uint32_t id, command *cmd, timing *timing) {
 void free_task(Task *t) {
     if (!t) return;
     if (t->cmd) {
-        free_command(t->cmd);
+        command_free(t->cmd);
     }
     if (t->timing) {
-        free_timing(t->timing);
+        free(t->timing);
     }
     free(t);
 }
