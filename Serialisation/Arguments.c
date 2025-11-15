@@ -1,3 +1,33 @@
+/**
+ * Arguments.c
+ *
+ * Ce module gère la lecture, la libération et l'affichage des arguments
+ * de commande, au format sérialisé défini dans le sujet.
+ *
+ * Structure arguments :
+ *   - uint32_t argc : nombre d'arguments,
+ *   - String *argv  : tableau dynamique de `argc` chaînes sérialisées.
+ *
+ * Format sérialisé (type `arguments` dans l'énoncé) :
+ *   - ARGC <uint32> en big-endian,
+ *   - ARGV[0..ARGC-1] : chaque élément est un `String` sérialisé
+ *     (longueur + données).
+ *
+ * Fonctions :
+ *   - make_arguments_fd(fd, &a)    : lit ARGC + ARGV[...] depuis un descripteur,
+ *   - make_arguments_path(path,&a) : lit depuis un fichier à partir de son chemin,
+ *   - arguments_free(&a)           : libère le tableau argv alloué,
+ *   - print_arguments(&a)          : affiche argc et chaque argument.
+ *
+ * Notes :
+ *   - Les entiers ARGC sont stockés en big-endian et convertis via be32toh().
+ *   - Les chaînes sont lues via deserialize_string(fd) (définie dans String.c).
+ *   - La mémoire pour argv est allouée avec malloc() et doit être libérée
+ *     avec arguments_free().
+ *
+ * Auteur : NANTHAGOPALAN Thanus
+ */
+
 #include "Arguments.h"
 #include <unistd.h>
 #include <endian.h>
@@ -6,7 +36,13 @@
 #include <stdio.h>  
 #include <fcntl.h>
 
-int make_arguments_fd(int fd, Arguments *a) {
+/**
+ * Lecture d'une structure arguments depuis un descripteur de fichier.
+ *
+ * Initialise a->argc et a->argv, lit ARGC en big-endian, puis alloue
+ * et remplit le tableau argv avec argc chaînes sérialisées.
+ */
+int make_arguments_fd(int fd, arguments *a) {
     if (a == NULL) {
         perror ("argument NULL");
         return -1;
@@ -43,7 +79,13 @@ int make_arguments_fd(int fd, Arguments *a) {
     return 0;
 }
 
-int make_arguments_path(const char *path, Arguments *a) {
+/**
+ * Lecture d'une structure arguments à partir d'un fichier.
+ *
+ * Ouvre le fichier en lecture, délègue à make_arguments_fd(),
+ * puis ferme le descripteur.
+ */
+int make_arguments_path(const char *path, arguments *a) {
     if(path == NULL) {
         return -1;
     }
@@ -59,7 +101,12 @@ int make_arguments_path(const char *path, Arguments *a) {
     return ret;
 }
 
-void arguments_free(Arguments *a) {
+/**
+ * Libère le tableau argv d'une structure arguments.
+ *
+ * Remet argc à 0 et argv à NULL.
+ */
+void arguments_free(arguments *a) {
     if(a != NULL) {
         free(a->argv);
         a->argc = 0;
@@ -67,7 +114,13 @@ void arguments_free(Arguments *a) {
     }
 }
 
-void print_arguments(const Arguments *a) {
+
+/**
+ * Affiche le contenu d'une structure arguments pour le débogage.
+ *
+ * Affiche le nombre d'arguments puis chaque argv[i] en tant que chaîne C.
+ */
+void print_arguments(const arguments *a) {
     if (a != NULL) {
         printf("argc : %u\n", a->argc);
         for (int i = 0; i < a->argc; i++) {
