@@ -21,11 +21,11 @@ typedef struct command {
 
 
 /**
- * Libère récursivement la mémoire interne d'une commande :
- * - free(cmd->cmds) si composite,
- * - arguments_free(&cmd->args) si simple.
- * Ne fait PAS free(cmd) lui-même.
- */
-void command_free(command *cmd);
+ * Libère récursivement la mémoire interne d'une commande .*/
+int command_free(command *cmd);
+
+/*Charge récursivement une commande à partir d’un répertoire "cmd".*/
+command *command_load_from_directory(const char *dir)
+
 
 #endif

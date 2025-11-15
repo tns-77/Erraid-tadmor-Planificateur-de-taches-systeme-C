@@ -27,8 +27,7 @@
  *   - récursion directe : chaque sous-dossier est une sous-commande
  */
 
-command *command_load_from_directory(const char *dir)
-{
+command *command_load_from_directory(const char *dir){
     char path[PATH_MAX];
     command *cmd = calloc(1, sizeof(command));
 
@@ -74,7 +73,6 @@ command *command_load_from_directory(const char *dir)
     /* Compter les sous-dossiers numériques  */
     while ((ent = readdir(d)) != NULL) {
 
-        /* ignorer "." et ".." */
         if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, ".."))
             continue;
 
@@ -84,7 +82,6 @@ command *command_load_from_directory(const char *dir)
         struct stat st;
         if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
 
-            /* ne garder que les noms qui commencent par un chiffre */
             if (isdigit(ent->d_name[0]))
                 count++;
         }
@@ -95,7 +92,6 @@ command *command_load_from_directory(const char *dir)
     cmd->nb_cmds = count;
     cmd->cmds = calloc(count, sizeof(command));
 
-    /* Charger chaque sous-commande  */
     d = opendir(dir);
     size_t index = 0;
 
@@ -111,7 +107,6 @@ command *command_load_from_directory(const char *dir)
 
             if (isdigit(ent->d_name[0])) {
 
-                /* chemin du sous-dossier */
                 char subpath[PATH_MAX];
                 snprintf(subpath, sizeof(subpath), "%s/%s", dir, ent->d_name);
 
@@ -120,8 +115,6 @@ command *command_load_from_directory(const char *dir)
 
                 /* copie par valeur dans le tableau */
                 cmd->cmds[index++] = *sub;
-
-                /* on libère uniquement le conteneur */
                 free(sub);
             }
         }
@@ -133,23 +126,29 @@ command *command_load_from_directory(const char *dir)
 
 
 
-
-
-/* Libère une structure command et ses sous-commandes récursivement.*/
-
-void command_free(command *cmd)
+/*
+Libère une structure command et ses sous-commandes récursivement.
+Retourne 0 si tout s'est bien passé, -1 en cas d'erreur.*/
+int command_free(command *cmd)
 {
-    if (!cmd) return;
+    if (!cmd) return -1;  
+    int ret = 0;
 
     if (cmd->type == TYPE_SIMPLE) {
-        arguments_free(cmd->args);  
+        if (arguments_free(cmd->args) != 0) {  
+            ret = -1;
+        }
     } else {
-        // Libère chaque sous-commande dans le tableau cmds
-        for (uint32_t i = 0; i < cmd->nb_cmds; i++)
-            command_free(&cmd->cmds[i]); 
-        free(cmd->cmds); 
+        for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+            if (command_free(&cmd->cmds[i]) != 0) {
+                ret = -1;  
+            }
+        }
+        free(cmd->cmds);
     }
 
-    free(cmd); // libère la structure principale
+    free(cmd);
+    return ret;
 }
+
 
