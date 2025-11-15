@@ -7,6 +7,7 @@
 } String;
 
 String* make_string(const char *src);
+void free_string(String *s);
 
 int serialize_string(int fd, const String *s);
 String* deserialize_string(int fd);

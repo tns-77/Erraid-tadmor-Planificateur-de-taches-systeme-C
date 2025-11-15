@@ -1,5 +1,6 @@
 #include "String.h"
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <stdint.h>
@@ -14,7 +15,7 @@
     String *s = malloc(sizeof(String));
     if (!s) return NULL;
 
-    s->length = (uint32_t)strlen(src);
+    s->length = (uint32_t) strlen(src);
 
     // stockage interne avec \0 facultatif
     s->data = malloc(s->length + 1);
