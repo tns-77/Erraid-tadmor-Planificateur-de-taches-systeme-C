@@ -1,0 +1,106 @@
+#include "String.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <endian.h>
+
+
+
+   String* make_string(const char *src) {
+    if (!src) return NULL;
+
+    String *s = malloc(sizeof(String));
+    if (!s) return NULL;
+
+    s->length = (uint32_t) strlen(src);
+
+    // stockage interne avec \0 facultatif
+    s->data = malloc(s->length + 1);
+    if (!s->data) {
+        free(s);
+        return NULL;
+    }
+
+    memcpy(s->data, src, s->length + 1); 
+    return s;
+    }
+
+    void free_string(String *str){
+        if (!str) return;      
+            free(str->data);
+            str->data = NULL;
+            str->length = 0;
+            free(str);
+    }
+
+
+
+
+int serialize_string(int fd, const String *s) {
+    if (!s) {
+        return -1;
+    }
+    // Erreur  données incohérentes
+    if (s->length > 0 && s->data == NULL) {
+        return -1;
+    }
+    uint32_t be_len = htobe32(s->length);
+    // écriture la longeur 
+    ssize_t w = write(fd, &be_len, 4);
+    if (w != 4) {
+        return -1;
+    }
+    // écrire de DATA
+    if (s->length > 0) {
+        w = write(fd, s->data, s->length);
+        if (w != (ssize_t)s->length) {
+            return -1; 
+        }
+    }
+    return 0;
+}
+
+
+
+String* deserialize_string(int fd) {
+    uint32_t be_len;
+    if (read(fd, &be_len, 4) != 4) return NULL;
+
+    uint32_t length = be32toh(be_len);
+    if (length > 50*1024*1024) return NULL;  // protection d'une longeur beaucoup trop grande, ici 50MO
+
+    // allocation du buffer
+    char *tmp = malloc(length + 1);
+    if (!tmp) return NULL;
+
+    // Lire les bytes de DATA
+    if (read(fd, tmp, length) != (ssize_t)length) {
+        free(tmp);
+        return NULL;
+    }
+
+    // Ajouter '\0' pour pouvoir utiliser make_string()
+    tmp[length] = '\0';
+
+    String *s = make_string(tmp);
+
+    free(tmp);   // make_string a recopié le buffer
+
+    return s;
+}
+
+
+uint32_t getlength(String* str){
+    return str->length;
+}
+uint8_t* getdata(String s){
+    return s.data;
+}
+
+
+
+
+

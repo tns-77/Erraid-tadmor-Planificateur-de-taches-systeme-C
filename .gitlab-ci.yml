@@ -5,7 +5,16 @@ test_string:
   stage: test
   image: gcc:latest
   script:
-    - echo "Compilation de tests_string..."
-    - gcc -Wall -Wextra -g -o tests_string Test/tests_string.c Serialisation/String.c
-    - echo "Exécution des tests..."
-    - ./tests_string
+    - echo "Compilation de test_string..."
+    - gcc -Wall -Wextra -g -o Tests/test_string/test_string Tests/test_string/test_string.c Serialisation/String.c
+    - echo "Exécution des tests String..."
+    - ./Tests/test_string/test_string
+
+test_arguments:
+  stage: test
+  image: gcc:latest
+  script:
+    - echo "Compilation de test_arguments..."
+    - gcc -Wall -Wextra -g -o Tests/test_arguments/test_arguments Tests/test_arguments/test_arguments.c Serialisation/Arguments.c Serialisation/String.c
+    - echo "Exécution des tests Arguments..."
+    - ./Tests/test_arguments/test_arguments Tests/test_arguments/argv
