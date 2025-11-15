@@ -1,75 +1,105 @@
 #include "String.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <endian.h>
 
 
 
- String make_string(const char *src) {
-    String s;
-    s.length = (uint32_t) strlen(src);
-    if (s.length > MAX_STRING_SIZE) {
-        fprintf(stderr, "Erreur: chaîne trop longue (%u > %d)\n", s.length, MAX_STRING_SIZE);
-        s.length = MAX_STRING_SIZE;
+   String* make_string(const char *src) {
+    if (!src) return NULL;
+
+    String *s = malloc(sizeof(String));
+    if (!s) return NULL;
+
+    s->length = (uint32_t)strlen(src);
+
+    // stockage interne avec \0 facultatif
+    s->data = malloc(s->length + 1);
+    if (!s->data) {
+        free(s);
+        return NULL;
     }
-    memcpy(s.data, src, s.length);
+
+    memcpy(s->data, src, s->length + 1); 
+    return s;
+    }
+
+    void free_string(String *str){
+        if (!str) return;      
+            free(str->data);
+            str->data = NULL;
+            str->length = 0;
+            free(str);
+    }
+
+
+
+
+int serialize_string(int fd, const String *s) {
+    if (!s) {
+        return -1;
+    }
+    // Erreur  données incohérentes
+    if (s->length > 0 && s->data == NULL) {
+        return -1;
+    }
+    uint32_t be_len = htobe32(s->length);
+    // écriture la longeur 
+    ssize_t w = write(fd, &be_len, 4);
+    if (w != 4) {
+        return -1;
+    }
+    // écrire de DATA
+    if (s->length > 0) {
+        w = write(fd, s->data, s->length);
+        if (w != (ssize_t)s->length) {
+            return -1; 
+        }
+    }
+    return 0;
+}
+
+
+
+String* deserialize_string(int fd) {
+    uint32_t be_len;
+    if (read(fd, &be_len, 4) != 4) return NULL;
+
+    uint32_t length = be32toh(be_len);
+    if (length > 50*1024*1024) return NULL;  // protection d'une longeur beaucoup trop grande, ici 50MO
+
+    // allocation du buffer
+    char *tmp = malloc(length + 1);
+    if (!tmp) return NULL;
+
+    // Lire les bytes de DATA
+    if (read(fd, tmp, length) != (ssize_t)length) {
+        free(tmp);
+        return NULL;
+    }
+
+    // Ajouter '\0' pour pouvoir utiliser make_string()
+    tmp[length] = '\0';
+
+    String *s = make_string(tmp);
+
+    free(tmp);   // make_string a recopié le buffer
+
     return s;
 }
 
 
-String make_string_des(int fd) {
-    String s;
-    ssize_t bytes_read = read(fd, s.data, MAX_STRING_SIZE);
-    if (bytes_read < 0) {
-        perror("erreur lors de la lecture du fichier, la lecture n'a pas pu se faire");
-        s.length = 0;
-    } else {
-        s.length = (uint32_t) bytes_read;
-    }
-    if ( s.length  <  MAX_STRING_SIZE )
-          s.data[s.length] = '\0';
-    return s;
+uint32_t getlength(String* str){
+    return str->length;
 }
-
-void serialize_string(int fd, const String *s) {
-    ssize_t written;
-
-    // ecriture de        LENGTH
-    written = write(fd, &(s->length), sizeof(uint32_t));
-    if (written != sizeof(uint32_t)) {
-        perror("erreur lors de l'écriture de la longeur");
-        return;
-    }
-    // ecriture de la      DATA
-    written = write(fd, s->data, s->length);
-    if (written != (ssize_t)s->length) {
-        perror("une erreur détectée lors de l'écriture de la data lors de la serialisation");
-    }
+uint8_t* getdata(String s){
+    return s.data;
 }
 
 
-String deserialize_string(int fd) {
-    String s = {0};
-    ssize_t bytes_read;
 
-    // Lecture de la longueur
-    bytes_read = read(fd, &(s.length), sizeof(uint32_t));
-    if (bytes_read != sizeof(uint32_t)) {
-        perror("Erreur lors de la lecture de la longueur");
-        s.length = 0;
-        return s;
-    }
-    // Lecture des données
-    bytes_read = read(fd, s.data, s.length);
-    if (bytes_read != (ssize_t)s.length) {
-        perror("Erreur lors de la lecture des données");
-        s.length = (uint32_t) bytes_read; // au cas où partiel
-    }
 
-    if (s.length < MAX_STRING_SIZE)
-        s.data[s.length] = '\0';
-
-    return s;
-}
 
