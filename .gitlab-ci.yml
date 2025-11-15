@@ -1,0 +1,11 @@
+stages:
+  - test
+
+test_string:
+  stage: test
+  image: gcc:latest
+  script:
+    - echo "Compilation de tests_string..."
+    - gcc -Wall -Wextra -g -o tests_string Test/tests_string.c Serialisation/String.c
+    - echo "Exécution des tests..."
+    - ./tests_string
