@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include "Command.h"
+#include "../../src/Serialisation/Command.h"
 
 /**
  * Affiche récursivement une commande dans le terminal.

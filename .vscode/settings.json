@@ -1,6 +1,7 @@
 {
     "files.associations": {
         "arguments.h": "c",
-        "stdint.h": "c"
+        "stdint.h": "c",
+        "integers.h": "c"
     }
 }

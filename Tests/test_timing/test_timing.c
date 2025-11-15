@@ -24,8 +24,8 @@
 #include <stdlib.h>
 #include <dirent.h>
 #include <string.h>
-#include "../../Serialisation/Timing.h"
-#include "../../Serialisation/integers.h"
+#include "../../src/Serialisation/Timing.h"
+#include "../../src/Serialisation/integers.h"
 
 // Fonction qui lit un fichier timing et affiche son contenu
 void display_timing_file(const char *path, const char *task_name) {
