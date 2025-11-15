@@ -2,6 +2,13 @@
     "files.associations": {
         "arguments.h": "c",
         "stdint.h": "c",
-        "integers.h": "c"
+        "integers.h": "c",
+        "erraid.h": "c",
+        "limits.h": "c",
+        "dirent.h": "c",
+        "stdio.h": "c",
+        "task.h": "c",
+        "string.h": "c",
+        "stdlib.h": "c"
     }
 }

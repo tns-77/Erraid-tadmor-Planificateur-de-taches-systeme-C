@@ -1,5 +1,8 @@
 CC=gcc
-CFLAGS=-Wall -Wextra -g
+CFLAGS = -Wall -Wextra -g \
+         -Isrc/Serialisation \
+         -Isrc/erraid \
+         -Isrc/Task
 
 # Compilation du test String
 test_string: Tests/test_string/test_string.c src/Serialisation/String.c
