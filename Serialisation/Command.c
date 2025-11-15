@@ -44,7 +44,7 @@ command *command_load_from_directory(const char *dir){
     read(fd, &type, sizeof(type));
     close(fd);
 
-    cmd->type = type;
+    cmd->type = be16toh(type);
 
     /* Commande simple : lire argv */
     if (type == TYPE_SIMPLE) {
@@ -91,6 +91,10 @@ command *command_load_from_directory(const char *dir){
 
     cmd->nb_cmds = count;
     cmd->cmds = calloc(count, sizeof(command));
+    if  (!cmd->cmds) {
+        free(cmd);
+        return NULL;
+    }   
 
     d = opendir(dir);
     size_t index = 0;
