@@ -6,7 +6,7 @@
 
 static void test_one_argv_file(const char *path) {
     if(path != NULL) {
-        Arguments a;
+        arguments a;
         int result = make_arguments_path(path, &a);
         if (result == 0) {
             print_arguments(&a);

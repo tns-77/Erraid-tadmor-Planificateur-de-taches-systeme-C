@@ -16,7 +16,7 @@
  */
 typedef struct {
     uint32_t argc;
-    String *argv;
+    String **argv;
 } arguments;
 
 /**

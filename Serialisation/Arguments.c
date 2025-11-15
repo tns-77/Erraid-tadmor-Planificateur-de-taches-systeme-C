@@ -5,8 +5,8 @@
  * de commande, au format sérialisé défini dans le sujet.
  *
  * Structure arguments :
- *   - uint32_t argc : nombre d'arguments,
- *   - String *argv  : tableau dynamique de `argc` chaînes sérialisées.
+ *   - uint32_t argc   : nombre d'arguments,
+ *   - String **argv   : tableau dynamique de `argc` pointeurs vers String.
  *
  * Format sérialisé (type `arguments` dans l'énoncé) :
  *   - ARGC <uint32> en big-endian,
@@ -61,16 +61,25 @@ int make_arguments_fd(int fd, arguments *a) {
     if (argc == 0) {
         return -1;
     }
-    String *argv = malloc (argc * sizeof(String));
-    if(argv == NULL) {
+    String **argv = malloc(argc * sizeof(String *));
+    if (argv == NULL) {
         perror("malloc");
         return -1;
     }
     for (int i = 0; i < argc; i++) {
-        String s = deserialize_string(fd);
-        argv[i] = s;
+        argv[i] = deserialize_string(fd);
+        if (argv[i] == NULL) {
+            for (int j = 0; j < i; j++) {
+                free_string(argv[j]);
+            }
+            free(argv);
+            return -1;
+        }
     }
-    if(argv[0].length == 0) {
+    if (argv[0]->length == 0) {
+        for (int i = 0; i < argc; i++) {
+            free_string(argv[i]);
+        }
         free(argv);
         return -1;
     }
@@ -108,9 +117,16 @@ int make_arguments_path(const char *path, arguments *a) {
  */
 void arguments_free(arguments *a) {
     if(a != NULL) {
-        free(a->argv);
+        if(a->argv != NULL) {
+            for (int i = 0; i < a->argc; i++) {
+               if(a->argv[i] != NULL) {
+                    free_string(a->argv[i]);
+               }
+            }
+            free(a->argv);
+        }
         a->argc = 0;
-        a->argv = NULL;
+        a->argv = NULL; 
     }
 }
 
@@ -124,7 +140,9 @@ void print_arguments(const arguments *a) {
     if (a != NULL) {
         printf("argc : %u\n", a->argc);
         for (int i = 0; i < a->argc; i++) {
-            printf("argv[%i] : %s\n", i, (char *) (a->argv[i]).data);
+            if((a->argv[i] != NULL) && (a->argv[i])->data) {
+                printf("argv[%i] : %s\n", i, (char *) (a->argv[i])->data);
+            }
         }
     }
 }
