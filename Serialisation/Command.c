@@ -48,16 +48,13 @@ command *command_load_from_directory(const char *dir){
 
     cmd->type = be16toh(type);
 
-    /* Commande simple : lire argv */
-    if (type == TYPE_SIMPLE) {
+     //Commande simple : lire argv 
+    if (be16toh(type) == TYPE_SIMPLE) {
 
         snprintf(path, sizeof(path), "%s/argv", dir);
-        fd = open(path, O_RDONLY);
-
-        if (fd >= 0) {
-            make_arguments_fd(fd, &cmd->args);
-            close(fd);
-        }
+        make_arguments_path(path, &cmd->args);
+            
+        
 
         cmd->nb_cmds = 0;
         cmd->cmds = NULL;
@@ -118,10 +115,15 @@ command *command_load_from_directory(const char *dir){
 
                 /* chargement récursif */
                 command *sub = command_load_from_directory(subpath);
-
-                /* copie par valeur dans le tableau */
-                cmd->cmds[index++] = *sub;
-                free(sub);
+                if (sub) {
+                    // Copier champ par champ pour éviter shallow copy
+                    cmd->cmds[index].type = sub->type;
+                    cmd->cmds[index].nb_cmds = sub->nb_cmds;
+                    cmd->cmds[index].cmds = sub->cmds;   // juste le pointeur
+                    cmd->cmds[index].args = sub->args;   // juste le contenu
+                    free(sub); // ok, car champs internes restent valides
+                    index++;
+                }
             }
         }
     }
@@ -132,23 +134,28 @@ command *command_load_from_directory(const char *dir){
 
 
 
-/*
-Libère une structure command et ses sous-commandes récursivement.
-Retourne 0 si tout s'est bien passé, -1 en cas d'erreur.*/
-int command_free(command *cmd){
-    if (!cmd) return -1;
+static int  command_free_rec(command *cmd) {
+    if (!cmd) return -1 ;
 
     if (cmd->type == TYPE_SIMPLE) {
         arguments_free(&cmd->args);
     } else {
         for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-            command_free(&cmd->cmds[i]);
+            command_free_rec(&cmd->cmds[i]);
         }
         free(cmd->cmds);
+        cmd->cmds = NULL;
+        cmd->nb_cmds = 0;
     }
+    return 0 ;  
+}
 
+int command_free(command *cmd) {
+    if (!cmd) return -1 ;
+
+    int res = command_free_rec(cmd);
     free(cmd);
-    return 0;
+    return res;
 }
 
 /**
@@ -173,7 +180,6 @@ void print_command(const command *cmd, int level) {
 
     if (cmd->type == TYPE_SIMPLE) {
         for (int i = 0; i < level; i++) printf("  ");
-        printf("ARGS: ");
         print_arguments(&cmd->args);
     } else {
         for (uint32_t i = 0; i < cmd->nb_cmds; i++) {

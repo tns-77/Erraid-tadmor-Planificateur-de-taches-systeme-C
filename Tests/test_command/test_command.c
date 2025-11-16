@@ -24,7 +24,7 @@ int main(int argc, char *argv[]) {
     }
 
     // Afficher la structure de la commande
-    print_command(cmd);
+    print_command_tree(cmd);
 
     // Libérer la mémoire
     if (command_free(cmd) != 0) {
