@@ -10,8 +10,8 @@
  *
  * @return pointeur vers la Task nouvellement créée
  */
-Task *make_task(uint32_t id, command *cmd, timing *timing) {
-    Task *t = malloc(sizeof(Task));
+task *make_task(uint32_t id, command *cmd, timing *timing) {
+    task *t = malloc(sizeof(task));
     if (!t) return NULL;
 
     t->id = id;
@@ -29,7 +29,7 @@ Task *make_task(uint32_t id, command *cmd, timing *timing) {
  *   - le timing via free_timing()
  *   - puis la structure Task elle-même
  */
-void free_task(Task *t) {
+void free_task(task *t) {
     if (!t) return;
     if (t->cmd) {
         command_free(t->cmd);

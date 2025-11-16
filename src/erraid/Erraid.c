@@ -35,6 +35,8 @@
 #include <unistd.h>
 #include <linux/limits.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 
 erraid *erraid_create() {
@@ -68,8 +70,8 @@ void erraid_free(erraid *e) {
  * - task_dir : chemin vers le dossier (ex: "tasks/412")
  * - id       : identifiant numérique (412)
  */
-Task *load_single_task(const char *task_dir, uint32_t id) {
-    Task *t = calloc(1, sizeof(Task));
+task *load_single_task(const char *task_dir, uint32_t id) {
+    task *t = calloc(1, sizeof(task));
     if (!t) return NULL;
 
     t->id = id;
@@ -142,7 +144,7 @@ int erraid_load_tasks(erraid *e, const char *tasks_root) {
         /* convertir le nom du dossier en id numérique */
         uint32_t id = (uint32_t)strtoul(ent->d_name, NULL, 10);
 
-        Task *t = load_single_task(fullpath, id);
+        task *t = load_single_task(fullpath, id);
         if (!t) {
             fprintf(stderr, "erraid_load_tasks: impossible de charger la tâche %s\n",
                     ent->d_name);
@@ -150,7 +152,7 @@ int erraid_load_tasks(erraid *e, const char *tasks_root) {
         }
 
         /* agrandir le tableau de tâches */
-        Task **new_tab = realloc(e->tasks, (e->count + 1) * sizeof(Task *));
+        task **new_tab = realloc(e->tasks, (e->count + 1) * sizeof(task *));
         if (!new_tab) {
             fprintf(stderr, "erraid_load_tasks: realloc échoué\n");
             free_task(t);
@@ -164,6 +166,84 @@ int erraid_load_tasks(erraid *e, const char *tasks_root) {
     }
 
     closedir(d);
+    return 0;
+}
+int timing_matches_now(const timing *t, const struct tm *now) {
+    if (!t || !now) return 0;
+
+    int minute = now->tm_min;   // 0..59
+    int hour   = now->tm_hour;  // 0..23
+    int wday   = now->tm_wday;  // 0 = dimanche
+
+    if (!(t->minutes    & (1ULL << minute))) return 0;
+    if (!(t->hours      & (1U   << hour)))   return 0;
+    if (!(t->daysOfWeek & (1U   << wday)))   return 0;
+
+    return 1;
+}
+int erraid_run(erraid *e, const char *tasks_root) {
+    if (!e || !tasks_root) return -1;
+    if (erraid_load_tasks(e, tasks_root) != 0) {
+        fprintf(stderr, "erraid_run: impossible de charger les tâches\n");
+        return -1;
+    }
+
+    while (1) {
+        time_t now_t = time(NULL);
+        if (now_t == (time_t)-1) {
+            perror("erraid_run: time");
+            sleep(60);
+            continue;
+        }
+
+        struct tm now;
+        if (!localtime_r(&now_t, &now)) {
+            perror("erraid_run: localtime_r");
+            sleep(60);
+            continue;
+        }
+
+        for (size_t i = 0; i < e->count; i++) {
+            task *t = e->tasks[i];
+            if (!t || !t->timing || !t->cmd)
+                continue;  // tâche incomplète
+
+            if (!timing_matches_now(t->timing, &now))
+                continue;  // pas pour cette minute
+
+            char stdout_path[PATH_MAX];
+            char stderr_path[PATH_MAX];
+
+            snprintf(stdout_path, sizeof(stdout_path),
+                     "%s/%u/stdout", tasks_root, t->id);
+            snprintf(stderr_path, sizeof(stderr_path),
+                     "%s/%u/stderr", tasks_root, t->id);
+
+            int ret = 0;
+
+            if (t->cmd->type == TYPE_SIMPLE) {
+                ret = run_command_if_simple(t->cmd,
+                                            stdout_path,
+                                            stderr_path);
+            } else {
+                ret = run_command_if_complexe(t->cmd,
+                                              stdout_path,
+                                              stderr_path);
+            }
+
+            // TODO plus tard:
+            //  - ouvrir tasks_root/<id>/times-exitcodes en append
+            //  - écrire (date, ret) avec le bon format
+            (void)ret; // pour l’instant on évite un warning
+        }
+
+        int secs = now.tm_sec;
+        int to_sleep = 60 - secs;
+        if (to_sleep <= 0)
+            to_sleep = 1;
+        sleep(to_sleep);
+    }
+
     return 0;
 }
 

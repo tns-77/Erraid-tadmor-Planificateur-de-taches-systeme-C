@@ -34,7 +34,7 @@ static void test_load_single_task(const char *tasks_root, const char *id_str) {
 
     uint32_t id = (uint32_t)strtoul(id_str, NULL, 10);
 
-    Task *t = load_single_task(path, id);
+    task *t = load_single_task(path, id);
     assert(t != NULL);
     assert(t->id == id);
     assert(t->cmd != NULL);   // une commande doit exister
@@ -72,7 +72,7 @@ static void test_erraid_load_tasks(const char *tasks_root) {
 
     // Vérifications simples sur les tâches chargées
     for (size_t i = 0; i < e->count; i++) {
-        Task *t = e->tasks[i];
+        task *t = e->tasks[i];
         assert(t != NULL);
         assert(t->cmd != NULL);         // une commande doit être présente
 

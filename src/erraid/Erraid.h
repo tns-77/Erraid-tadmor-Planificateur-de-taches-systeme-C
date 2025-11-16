@@ -4,7 +4,7 @@
 #include "Task.h"
 
 typedef struct {
-    Task **tasks;       // tableau de pointeurs vers Task
+    task **tasks;       // tableau de pointeurs vers Task
     size_t count;       // nombre de tâches
 } erraid;
 
@@ -13,12 +13,12 @@ erraid *erraid_create();
 
 // Libère tout
 void erraid_free(erraid *e);
-Task *load_single_task(const char *task_dir, uint32_t id);
+task *load_single_task(const char *task_dir, uint32_t id);
 
 // Charge les tâches depuis l'arborescence tasks/
 int erraid_load_tasks(erraid *e, const char *tasks_root);
 
 // Boucle principale : vérifie les timings et exécute si nécessaire
-void erraid_run(erraid *e);
+int erraid_run(erraid *e);
 
 #endif

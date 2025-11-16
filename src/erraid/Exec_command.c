@@ -1,6 +1,6 @@
 // exec_command.c
 
-#include "../Serialisation/Command.h"
+#include "Command.h"
 #include <unistd.h>
 #include <sys/wait.h>
 #include <fcntl.h>
