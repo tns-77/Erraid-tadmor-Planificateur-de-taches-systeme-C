@@ -43,6 +43,7 @@ static void test_load_single_task(const char *tasks_root, const char *id_str) {
     printf("  -> Task chargée : id=%u, cmd=%p\n",
            t->id, (void*)t->cmd);
     print_timing_human(t->timing);
+    print_command_tree(t->cmd);
 
     free_task(t);
 
@@ -78,6 +79,8 @@ static void test_erraid_load_tasks(const char *tasks_root) {
         // le timing peut être NULL pour une tâche abstraite, donc on ne teste pas sa présence
         printf("  -> Task id=%u, cmd=%p\n",t->id, (void *)t->cmd);
         print_timing_human(t->timing);
+        print_command_tree(t->cmd);
+
     }
         printf("  -> OK (%zu tâches chargées)\n", e->count);
 
