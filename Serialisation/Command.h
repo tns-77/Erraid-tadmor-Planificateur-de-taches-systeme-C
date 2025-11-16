@@ -27,5 +27,7 @@ int command_free(command *cmd);
 /*Charge récursivement une commande à partir d’un répertoire "cmd".*/
 command *command_load_from_directory(const char *dir);
 
+/*Affiche récursivement une commande dans le terminal avec indentation.*/
+void print_command_tree(const command *cmd);    
 
 #endif
