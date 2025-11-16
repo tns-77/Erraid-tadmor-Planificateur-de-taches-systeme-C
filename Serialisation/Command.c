@@ -151,5 +151,44 @@ int command_free(command *cmd){
     return 0;
 }
 
+/**
+ * Affiche récursivement une commande dans le terminal avec indentation
+ * pour montrer la hiérarchie.  
+ * - Les commandes simples affichent leurs arguments et NB_CMDS=0.
+ * - Les commandes composites affichent NB_CMDS et récursivement leurs sous-commandes.
+ */
+void print_command(const command *cmd, int level) {
+    if (!cmd) return;
+
+    for (int i = 0; i < level; i++) printf("  ");
+
+    // afficher le type et nombre de sous-commandes
+    switch(cmd->type) {
+        case TYPE_SIMPLE:   printf("TYPE=SI NB_CMDS=%u\n", cmd->nb_cmds); break;
+        case TYPE_SEQUENCE: printf("TYPE=SQ NB_CMDS=%u\n", cmd->nb_cmds); break;
+        case TYPE_PIPELINE: printf("TYPE=PL NB_CMDS=%u\n", cmd->nb_cmds); break;
+        case TYPE_IF:       printf("TYPE=IF NB_CMDS=%u\n", cmd->nb_cmds); break;
+        default:            printf("TYPE=UNKNOWN (%04x) NB_CMDS=%u\n", cmd->type, cmd->nb_cmds);
+    }
+
+    if (cmd->type == TYPE_SIMPLE) {
+        for (int i = 0; i < level; i++) printf("  ");
+        printf("ARGS: ");
+        print_arguments(&cmd->args);
+    } else {
+        for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+            print_command(&cmd->cmds[i], level + 1);
+        }
+    }
+}
+
+/**
+ * Fonction de départ pour afficher une commande sans préciser de niveau.
+ */
+void print_command_tree(const command *cmd) {
+    print_command(cmd, 0);
+}
+
+
 
 
