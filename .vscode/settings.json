@@ -9,6 +9,10 @@
         "stdio.h": "c",
         "task.h": "c",
         "string.h": "c",
-        "stdlib.h": "c"
+        "stdlib.h": "c",
+        "typeinfo": "c",
+        "unistd.h": "c",
+        "stddef.h": "c",
+        "timing.h": "c"
     }
 }

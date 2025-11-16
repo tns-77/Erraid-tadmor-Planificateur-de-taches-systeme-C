@@ -4,7 +4,9 @@
             "name": "Linux",
             "includePath": [
                 "${workspaceFolder}/src/Serialisation",
-                "${workspaceFolder}/src"
+                "${workspaceFolder}/src",
+                "${workspaceFolder}/src/erraid"
+
                 ],
             "defines": [],
             "compilerPath": "/usr/bin/gcc",

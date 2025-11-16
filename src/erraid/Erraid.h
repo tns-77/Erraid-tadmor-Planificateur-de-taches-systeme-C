@@ -1,6 +1,6 @@
 #ifndef ERRAID_H
 #define ERRAID_H
-
+#include <stddef.h>
 #include "Task.h"
 
 typedef struct {
@@ -13,9 +13,10 @@ erraid *erraid_create();
 
 // Libère tout
 void erraid_free(erraid *e);
+Task *load_single_task(const char *task_dir, uint32_t id);
 
 // Charge les tâches depuis l'arborescence tasks/
-void erraid_load_tasks(erraid *e, const char *tasks_root);
+int erraid_load_tasks(erraid *e, const char *tasks_root);
 
 // Boucle principale : vérifie les timings et exécute si nécessaire
 void erraid_run(erraid *e);

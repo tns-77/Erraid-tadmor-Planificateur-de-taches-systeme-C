@@ -2,8 +2,8 @@
 #define TASK_H
 
 #include <stdint.h>
-#include "../Serialisation/Command.h"
-#include "../Serialisation/Timing.h"
+#include "Command.h"
+#include "Timing.h"
 
 typedef struct Task {
     uint32_t id;        // identifiant unique = nom du dossier
@@ -13,6 +13,7 @@ typedef struct Task {
 
 
 Task *make_task(uint32_t id, command *cmd, timing *timing);
+void free_task(Task *t);
 
 
 

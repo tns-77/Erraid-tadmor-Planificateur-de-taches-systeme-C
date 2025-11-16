@@ -34,6 +34,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <linux/limits.h>
+#include <string.h>
 
 
 erraid *erraid_create() {
@@ -159,6 +160,7 @@ int erraid_load_tasks(erraid *e, const char *tasks_root) {
         e->tasks = new_tab;
         e->tasks[e->count] = t;
         e->count += 1;
+        printf("-> OK (%zu tâches chargées)\n", e->count);
     }
 
     closedir(d);
