@@ -1,6 +1,4 @@
-// exec_command.c
-
-#include "Command.h"
+#include "../Serialisation/Command.h"
 #include <unistd.h>
 #include <sys/wait.h>
 #include <fcntl.h>
@@ -51,12 +49,12 @@ int run_command_if_simple(const command *cmd,
 
     for (uint32_t i = 0; i < args->argc; i++) {
         if (args->argv[i] && args->argv[i]->data) {
-            argv[i] = (char *) args->argv[i]->data;  // String->data déjà \0-terminé
+            argv[i] = (char *) args->argv[i]->data;
         } else {
             argv[i] = NULL;
         }
     }
-    argv[args->argc] = NULL; // terminator pour execvp
+    argv[args->argc] = NULL;
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -66,9 +64,8 @@ int run_command_if_simple(const command *cmd,
     }
 
     if (pid == 0) {
-        // Processus fils : redirections + exec
+        // Processus fils
 
-        // Redirection stdout
         if (stdout_path != NULL) {
             int fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
             if (fd_out < 0) {
@@ -83,7 +80,6 @@ int run_command_if_simple(const command *cmd,
             close(fd_out);
         }
 
-        // Redirection stderr
         if (stderr_path != NULL) {
             int fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
             if (fd_err < 0) {
@@ -98,14 +94,13 @@ int run_command_if_simple(const command *cmd,
             close(fd_err);
         }
 
-        // Remplacement du processus
         execvp(argv[0], argv);
-        // Si on revient ici, exec a échoué
+        // exec a échoué
         perror("execvp");
         _exit(-1);
     }
 
-    // Processus père : attendre le fils
+    // Processus père
     int status;
     int ret = -1;
 
@@ -116,7 +111,6 @@ int run_command_if_simple(const command *cmd,
         if (WIFEXITED(status)) {
             ret = WEXITSTATUS(status);
         } else {
-            // terminé par signal ou autre
             ret = -1;
         }
     }

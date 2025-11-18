@@ -13,7 +13,6 @@ typedef struct Task {
 
 
 task *make_task(uint32_t id, command *cmd, timing *timing);
-void free_task(task *t);
 
 void free_task(task *t);
 
