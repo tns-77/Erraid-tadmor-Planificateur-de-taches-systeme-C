@@ -1,4 +1,4 @@
-#include "../Serialisation/Command.h"
+#include "Exec_command.h"
 #include <unistd.h>
 #include <sys/wait.h>
 #include <fcntl.h>
@@ -117,4 +117,60 @@ int run_command_if_simple(const command *cmd,
 
     free(argv);
     return ret;
+}
+
+int run_command_if_complexe(const command *cmd,
+                            const char *stdout_path,
+                            const char *stderr_path)
+{
+    if (cmd == NULL) {
+        fprintf(stderr, "run_command_if_complexe : cmd NULL\n");
+        return -1;
+    }
+
+    if (cmd->type == TYPE_SIMPLE) {
+        return run_command_if_simple(cmd, stdout_path, stderr_path);
+    }
+
+    if (cmd->nb_cmds == 0 || cmd->cmds == NULL) {
+        fprintf(stderr, "run_command_if_complexe : commande complexe sans sous-commandes\n");
+        return -1;
+    }
+
+    switch (cmd->type) {
+        case TYPE_SEQUENCE: {
+            int last_ret = 0;
+
+            for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+                const command *sub = &cmd->cmds[i];
+                int ret;
+
+                if (sub->type == TYPE_SIMPLE) {
+                    ret = run_command_if_simple(sub, stdout_path, stderr_path);
+                } else {
+                    ret = run_command_if_complexe(sub, stdout_path, stderr_path);
+                }
+
+                // On enregistre juste le dernier code de retour.
+                last_ret = ret;
+            }
+
+            return last_ret;
+        }
+
+        case TYPE_PIPELINE:
+            fprintf(stderr, "run_command_if_complexe : TYPE_PIPELINE non encore implémenté\n");
+            errno = ENOSYS;
+            return -1;
+
+        case TYPE_IF:
+            fprintf(stderr, "run_command_if_complexe : TYPE_IF non encore implémenté\n");
+            errno = ENOSYS;
+            return -1;
+
+        default:
+            fprintf(stderr, "run_command_if_complexe : type inconnu 0x%04x\n", cmd->type);
+            errno = EINVAL;
+            return -1;
+    }
 }
