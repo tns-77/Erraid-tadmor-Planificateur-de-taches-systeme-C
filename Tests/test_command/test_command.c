@@ -6,7 +6,7 @@
  * Affiche récursivement une commande dans le terminal.
  * Indentation pour montrer la hiérarchie.
  */
-void print_command(const command *cmd, int indent) {
+void print_command2(const command *cmd, int indent) {
     if (!cmd) return;
 
     // indentation
@@ -33,7 +33,7 @@ void print_command(const command *cmd, int indent) {
         printf("\n");
     } else {
         for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-            print_command(&cmd->cmds[i], indent + 1);
+            print_command2(&cmd->cmds[i], indent + 1);
         }
     }
 }
@@ -53,7 +53,7 @@ int main(int argc, char *argv[]) {
     }
 
     printf("Commande chargée depuis %s :\n", cmd_path);
-    print_command(cmd, 0);
+    print_command2(cmd, 0);
 
     if (command_free(cmd) != 0) {
         fprintf(stderr, "Erreur lors de la libération de la commande\n");

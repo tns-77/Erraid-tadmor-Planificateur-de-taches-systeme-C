@@ -30,11 +30,20 @@ test_command: Tests/test_command/test_command.c src/Serialisation/Command.c src/
 		src/Serialisation/Timing.c \
 		src/Serialisation/integers.c
 
-test_erraid: Tests/test_erraid/test_erraid.c src/erraid/Erraid.c src/erraid/Task.c src/Serialisation/Command.c src/Serialisation/Timing.c src/Serialisation/Arguments.c src/Serialisation/String.c src/Serialisation/integers.c
+test_erraid: Tests/test_erraid/test_erraid.c \
+             src/erraid/Erraid.c \
+             src/erraid/Task.c \
+             src/erraid/Exec_command.c \
+             src/Serialisation/Command.c \
+             src/Serialisation/Timing.c \
+             src/Serialisation/Arguments.c \
+             src/Serialisation/String.c \
+             src/Serialisation/integers.c
 	$(CC) $(CFLAGS) -o Tests/test_erraid/test_erraid \
         Tests/test_erraid/test_erraid.c \
         src/erraid/Erraid.c \
         src/erraid/Task.c \
+        src/erraid/Exec_command.c \
         src/Serialisation/Command.c \
         src/Serialisation/Timing.c \
         src/Serialisation/Arguments.c \
