@@ -3,6 +3,9 @@ CFLAGS = -Wall -Wextra -g \
          -Isrc/Serialisation \
          -Isrc/erraid
 
+# cible par défaut
+all: erraid
+
 # Compilation du test String
 test_string: Tests/test_string/test_string.c src/Serialisation/String.c
 	$(CC) $(CFLAGS) -o Tests/test_string/test_string Tests/test_string/test_string.c src/Serialisation/String.c
@@ -72,3 +75,6 @@ clean:
 	rm -f erraid
 	rm -f src/Serialisation/*.o
 	rm -f src/erraid/*.o
+
+distclean: clean
+	rm -f tadmor
