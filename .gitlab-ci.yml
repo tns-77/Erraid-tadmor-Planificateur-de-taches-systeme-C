@@ -26,7 +26,7 @@ test_timing:
     - echo "Compilation de test_timing..."
     - gcc -Wall -Wextra -g -o Tests/test_timing/test_timing Tests/test_timing/test_timing.c src/Serialisation/Timing.c src/Serialisation/integers.c
     - echo "Exécution des tests Timing..."
-    - ./Tests/test_timing/test_timing
+    - ./Tests/test_timing/test_timing Tests/test_timing/timings
 
 test_command:
   stage: test
@@ -42,6 +42,6 @@ test_erraid:
   image: gcc:latest
   script:
     - echo "Compilation de test_erraid..."
-    - gcc -Wall -Wextra -g -o Tests/test_erraid/test_erraid Tests/test_erraid/test_erraid.c src/erraid/Erraid.c src/erraid/Task.c src/Serialisation/Command.c src/Serialisation/Timing.c src/Serialisation/Arguments.c src/Serialisation/String.c src/Serialisation/integers.c
+    - gcc -Wall -Wextra -g -Isrc/Serialisation -Isrc/erraid -o Tests/test_erraid/test_erraid Tests/test_erraid/test_erraid.c src/erraid/Erraid.c src/erraid/Task.c src/erraid/Exec_command.c src/Serialisation/Command.c src/Serialisation/Timing.c src/Serialisation/Arguments.c src/Serialisation/String.c src/Serialisation/integers.c
     - echo "Exécution des tests Erraid..."
     - ./Tests/test_erraid/test_erraid Tests/Arborescence/tmp-username-erraid/tasks 0
