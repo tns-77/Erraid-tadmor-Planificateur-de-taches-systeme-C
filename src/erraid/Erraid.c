@@ -21,7 +21,7 @@
  * Auteur : BOUNZOU Kenz
  */
 
-
+#include "integers.h"   // en haut du fichier si pas déjà fait
 #include "Task.h"
 #include "Erraid.h"
 #include <stdio.h>
@@ -182,6 +182,49 @@ int timing_matches_now(const timing *t, const struct tm *now) {
 
     return 1;
 }
+
+
+
+/**
+ * Ajoute un enregistrement dans tasks/<id>/times-exitcodes :
+ *   TIME <uint64> (secondes depuis l'époque)
+ *   EXITCODE <uint32>
+ *
+ * Format binaire, big-endian, en utilisant integers.c.
+ * Retourne 0 si OK, -1 en cas d'erreur.
+ */
+static int append_time_exitcode(const char *tasks_root,
+                                const task *t,
+                                time_t when,
+                                int exitcode)
+{
+    if (!tasks_root || !t) return -1;
+
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%u/times-exitcodes", tasks_root, t->id);
+
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) {
+        perror("append_time_exitcode: open");
+        return -1;
+    }
+
+    uint64_t ts   = (uint64_t)when;
+    uint32_t code = (uint32_t)exitcode;
+
+    // On s’aligne sur ton style dans Timing.c : on utilise write_uintXX
+    // et on ne sur-vérifie pas leur retour.
+    write_uint64(fd, ts);
+    write_uint32(fd, code);
+
+    if (close(fd) < 0) {
+        perror("append_time_exitcode: close");
+        return -1;
+    }
+
+    return 0;
+}
+
 int erraid_run(erraid *e, const char *tasks_root) {
     if (!e || !tasks_root) return -1;
     if (erraid_load_tasks(e, tasks_root) != 0) {
@@ -228,14 +271,17 @@ int erraid_run(erraid *e, const char *tasks_root) {
                                             stderr_path);
             } else {
                 ret = run_command_if_complexe(t->cmd,
-                                              stdout_path,
-                                              stderr_path);
+                                            stdout_path,
+                                            stderr_path);
             }
 
-            // TODO plus tard:
-            //  - ouvrir tasks_root/<id>/times-exitcodes en append
-            //  - écrire (date, ret) avec le bon format
-            (void)ret; // pour l’instant on évite un warning
+            /* Mise à jour du fichier times-exitcodes (format binaire) */
+            if (append_time_exitcode(tasks_root, t, now_t, ret) != 0) {
+                fprintf(stderr,
+                        "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %u\n",
+                        t->id);
+            }
+            
         }
 
         int secs = now.tm_sec;
