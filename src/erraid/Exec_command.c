@@ -139,6 +139,80 @@ int run_command_if_simple(const command *cmd,
     return ret;
 }
 
+/**
+ * Exécute une commande complexe (ou simple) en réutilisant
+ * les descripteurs fd_out / fd_err fournis.
+ *
+ * - Si cmd->type == TYPE_SIMPLE → délègue à run_simple_with_fds
+ * - Sinon → traite TYPE_SEQUENCE, TYPE_PIPELINE, TYPE_IF, etc.
+ */
+static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
+{
+    if (cmd == NULL) {
+        fprintf(stderr, "run_complex_with_fds : commande NULL\n");
+        return -1;
+    }
+
+    /* Si la commande est simple, on la lance directement avec les fds */
+    if (cmd->type == TYPE_SIMPLE) {
+        return run_simple_with_fds(cmd, fd_out, fd_err);
+    }
+
+    if (cmd->nb_cmds == 0 || cmd->cmds == NULL) {
+        fprintf(stderr, "run_complex_with_fds : commande complexe sans sous-commandes\n");
+        return -1;
+    }
+
+    switch (cmd->type) {
+
+        case TYPE_SEQUENCE: {
+            int last_ret = 0;
+
+            for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+                const command *sub = &cmd->cmds[i];
+
+                 if (sub->type == TYPE_SIMPLE && sub->args.argc > 0 && sub->args.argv[0]) {
+
+    const char *cmd0 = sub->args.argv[0]->data
+                       ? (const char *) sub->args.argv[0]->data
+                       : "(null)";
+
+    fprintf(stderr, "[SEQ] Exécution cmd #%u : %s\n", i, cmd0);
+}
+
+
+                int ret;
+
+                if (sub->type == TYPE_SIMPLE) {
+                    ret = run_simple_with_fds(sub, fd_out, fd_err);
+                } else {
+                    /* Très important : on passe LES MÊMES fds */
+                    ret = run_complex_with_fds(sub, fd_out, fd_err);
+                }
+
+                last_ret = ret;
+            }
+            return last_ret;
+        }
+
+        case TYPE_PIPELINE:
+            fprintf(stderr, "run_complex_with_fds : TYPE_PIPELINE non implémenté (jalon 1)\n");
+            errno = ENOSYS;
+            return -1;
+
+        case TYPE_IF:
+            fprintf(stderr, "run_complex_with_fds : TYPE_IF non implémenté (jalon 1)\n");
+            errno = ENOSYS;
+            return -1;
+
+        default:
+            fprintf(stderr, "run_complex_with_fds : type inconnu 0x%04x\n", cmd->type);
+            errno = EINVAL;
+            return -1;
+    }
+}
+
+
 int run_command_if_complexe(const command *cmd,
                             const char *stdout_path,
                             const char *stderr_path)
@@ -148,71 +222,36 @@ int run_command_if_complexe(const command *cmd,
         return -1;
     }
 
+    /* Si c’est simple, on laisse run_command_if_simple gérer l’ouverture */
     if (cmd->type == TYPE_SIMPLE) {
         return run_command_if_simple(cmd, stdout_path, stderr_path);
     }
 
-    if (cmd->nb_cmds == 0 || cmd->cmds == NULL) {
-        fprintf(stderr, "run_command_if_complexe : commande complexe sans sous-commandes\n");
-        return -1;
+    int fd_out = -1, fd_err = -1;
+
+    /* On ouvre UNE fois pour toute la commande complexe */
+    if (stdout_path != NULL) {
+        fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd_out < 0) {
+            perror("open stdout");
+            return -1;
+        }
     }
 
-    switch (cmd->type) {
-
-    case TYPE_SEQUENCE: {
-        int fd_out = -1, fd_err = -1;
-
-        if (stdout_path != NULL) {
-            fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-            if (fd_out < 0) {
-                perror("open");
-                return -1;
-            }
+    if (stderr_path != NULL) {
+        fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd_err < 0) {
+            perror("open stderr");
+            if (fd_out >= 0) close(fd_out);
+            return -1;
         }
-
-        if (stderr_path != NULL) {
-            fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-            if (fd_err < 0) {
-                perror("open");
-                if (fd_out >= 0) {
-                    close(fd_out);
-                }
-                return -1;
-            }
-        }
-
-        int last_ret = 0;
-
-        for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-            const command *sub = &cmd->cmds[i];
-            int ret;
-            if (sub->type == TYPE_SIMPLE) {
-                ret = run_simple_with_fds(sub, fd_out, fd_err);
-            } else {
-                ret = run_command_if_complexe(sub, stdout_path, stderr_path);
-            }
-            last_ret = ret;
-        }
-
-        if (fd_out >= 0) close(fd_out);
-        if (fd_err >= 0) close(fd_err);
-
-        return last_ret;
     }
 
-    case TYPE_PIPELINE:
-        fprintf(stderr, "run_command_if_complexe : TYPE_PIPELINE non encore implémenté\n");
-        errno = ENOSYS;
-        return -1;
+    /* Toute la logique (SI/SQ + récursion) est dans run_complex_with_fds */
+    int ret = run_complex_with_fds(cmd, fd_out, fd_err);
 
-    case TYPE_IF:
-        fprintf(stderr, "run_command_if_complexe : TYPE_IF non encore implémenté\n");
-        errno = ENOSYS;
-        return -1;
+    if (fd_out >= 0) close(fd_out);
+    if (fd_err >= 0) close(fd_err);
 
-    default:
-        fprintf(stderr, "run_command_if_complexe : type inconnu 0x%04x\n", cmd->type);
-        errno = EINVAL;
-        return -1;
-    }
+    return ret;
 }

@@ -193,7 +193,7 @@ int timing_matches_now(const timing *t, const struct tm *now) {
  * Format binaire, big-endian, en utilisant integers.c.
  * Retourne 0 si OK, -1 en cas d'erreur.
  */
-static int append_time_exitcode(const char *tasks_root,
+/*static int append_time_exitcode(const char *tasks_root,
                                 const task *t,
                                 time_t when,
                                 int exitcode)
@@ -223,7 +223,7 @@ static int append_time_exitcode(const char *tasks_root,
     }
 
     return 0;
-}
+}*/
 
 int erraid_run(erraid *e, const char *tasks_root) {
     if (!e || !tasks_root) return -1;
@@ -276,11 +276,13 @@ int erraid_run(erraid *e, const char *tasks_root) {
             }
 
             /* Mise à jour du fichier times-exitcodes (format binaire) */
-            if (append_time_exitcode(tasks_root, t, now_t, ret) != 0) {
+            /*if (append_time_exitcode(tasks_root, t, now_t, ret) != 0) {
                 fprintf(stderr,
                         "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %u\n",
                         t->id);
-            }
+            }*/
+        (void)ret; // pour l’instant on évite un warning
+
             
         }
 

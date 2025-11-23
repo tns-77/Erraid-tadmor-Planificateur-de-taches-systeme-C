@@ -32,6 +32,7 @@
 command *command_load_from_directory(const char *dir){
     char path[PATH_MAX];
     command *cmd = calloc(1, sizeof(command));
+    if (!cmd) return NULL;
 
     /* Lire le type (dans dir/type) */
 
@@ -42,19 +43,21 @@ command *command_load_from_directory(const char *dir){
         return NULL;
     }
 
-    uint16_t type;
-    read(fd, &type, sizeof(type));
+    uint16_t type_be;
+    if (read(fd, &type_be, sizeof(type_be)) != sizeof(type_be)) {
+        close(fd);
+        free(cmd);
+        return NULL;
+    }
     close(fd);
 
-    cmd->type = be16toh(type);
+    cmd->type = be16toh(type_be);
 
-     //Commande simple : lire argv 
-    if (be16toh(type) == TYPE_SIMPLE) {
+    // Commande simple : lire argv 
+    if (cmd->type == TYPE_SIMPLE) {
 
         snprintf(path, sizeof(path), "%s/argv", dir);
         make_arguments_path(path, &cmd->args);
-            
-        
 
         cmd->nb_cmds = 0;
         cmd->cmds = NULL;
@@ -64,39 +67,64 @@ command *command_load_from_directory(const char *dir){
     /* Commande complexe : */
 
     DIR *d = opendir(dir);
-    if (!d) return cmd;
+    if (!d) {
+        free(cmd);
+        return NULL;
+    }
 
     struct dirent *ent;
-    size_t count = 0;
+    uint32_t max_id = 0;
+    int have_id = 0;
 
-    /* Compter les sous-dossiers numériques  */
+    /* 1ère passe : trouver le plus grand index numérique */
     while ((ent = readdir(d)) != NULL) {
 
         if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, ".."))
             continue;
 
-        /* construire chemin complet */
         snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
 
         struct stat st;
         if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
 
-            if (isdigit(ent->d_name[0]))
-                count++;
+            if (isdigit((unsigned char)ent->d_name[0])) {
+                char *endptr = NULL;
+                unsigned long id_ul = strtoul(ent->d_name, &endptr, 10);
+                if (*ent->d_name != '\0' && *endptr == '\0') {
+                    uint32_t id = (uint32_t)id_ul;
+                    if (!have_id || id > max_id) {
+                        max_id = id;
+                        have_id = 1;
+                    }
+                }
+            }
         }
     }
 
     closedir(d);
 
-    cmd->nb_cmds = count;
-    cmd->cmds = calloc(count, sizeof(command));
-    if  (!cmd->cmds) {
+    if (!have_id) {
+        /* Pas de sous-commandes numériques : commande complexe vide */
+        cmd->nb_cmds = 0;
+        cmd->cmds = NULL;
+        return cmd;
+    }
+
+    cmd->nb_cmds = max_id + 1;
+    cmd->cmds = calloc(cmd->nb_cmds, sizeof(command));
+    if (!cmd->cmds) {
         free(cmd);
         return NULL;
-    }   
+    }
+
+    /* 2ème passe : charger chaque sous-commande et la placer à l’indice id */
 
     d = opendir(dir);
-    size_t index = 0;
+    if (!d) {
+        free(cmd->cmds);
+        free(cmd);
+        return NULL;
+    }
 
     while ((ent = readdir(d)) != NULL) {
 
@@ -108,7 +136,16 @@ command *command_load_from_directory(const char *dir){
         struct stat st;
         if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
 
-            if (isdigit(ent->d_name[0])) {
+            if (isdigit((unsigned char)ent->d_name[0])) {
+
+                char *endptr = NULL;
+                unsigned long id_ul = strtoul(ent->d_name, &endptr, 10);
+                if (*ent->d_name == '\0' || *endptr != '\0')
+                    continue; // pas un entier pur
+
+                uint32_t id = (uint32_t)id_ul;
+                if (id >= cmd->nb_cmds)
+                    continue; // sécurité au cas où
 
                 char subpath[PATH_MAX];
                 snprintf(subpath, sizeof(subpath), "%s/%s", dir, ent->d_name);
@@ -116,13 +153,11 @@ command *command_load_from_directory(const char *dir){
                 /* chargement récursif */
                 command *sub = command_load_from_directory(subpath);
                 if (sub) {
-                    // Copier champ par champ pour éviter shallow copy
-                    cmd->cmds[index].type = sub->type;
-                    cmd->cmds[index].nb_cmds = sub->nb_cmds;
-                    cmd->cmds[index].cmds = sub->cmds;   // juste le pointeur
-                    cmd->cmds[index].args = sub->args;   // juste le contenu
-                    free(sub); // ok, car champs internes restent valides
-                    index++;
+                    cmd->cmds[id].type    = sub->type;
+                    cmd->cmds[id].nb_cmds = sub->nb_cmds;
+                    cmd->cmds[id].cmds    = sub->cmds;
+                    cmd->cmds[id].args    = sub->args;
+                    free(sub); // on ne libère que le conteneur
                 }
             }
         }
@@ -131,6 +166,7 @@ command *command_load_from_directory(const char *dir){
     closedir(d);
     return cmd;
 }
+
 
 
 
