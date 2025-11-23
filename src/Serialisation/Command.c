@@ -12,16 +12,7 @@
 #include <unistd.h>
 #include <linux/limits.h>
 
-typedef struct {
-    int num;
-    char name[NAME_MAX + 1];
-} subdir_t;
 
-static int cmp_subdir(const void *a, const void *b) {
-    const subdir_t *sa = (const subdir_t *)a;
-    const subdir_t *sb = (const subdir_t *)b;
-    return sa->num - sb->num;
-}
 
 /**
  * Charge récursivement une commande à partir d’un répertoire "cmd".
@@ -126,13 +117,14 @@ command *command_load_from_directory(const char *dir){
         return NULL;
     }
 
+    /* 2ème passe : charger chaque sous-commande et la placer à l’indice id */
+
     d = opendir(dir);
     if (!d) {
         free(cmd->cmds);
         free(cmd);
         return NULL;
     }
-    size_t index = 0;
 
     while ((ent = readdir(d)) != NULL) {
 
@@ -170,7 +162,7 @@ command *command_load_from_directory(const char *dir){
             }
         }
     }
-    
+
     closedir(d);
     return cmd;
 }
@@ -238,7 +230,3 @@ void print_command(const command *cmd, int level) {
 void print_command_tree(const command *cmd) {
     print_command(cmd, 0);
 }
-
-
-
-

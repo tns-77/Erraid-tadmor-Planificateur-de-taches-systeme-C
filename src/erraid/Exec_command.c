@@ -246,48 +246,49 @@ int run_command_if_complexe(const command *cmd,
             return -1;
         }
     }
-    
+
     switch (cmd->type) {
 
     case TYPE_SEQUENCE: {
-        int fd_out = -1, fd_err = -1;
+            int fd_out = -1, fd_err = -1;
 
-        if (stdout_path != NULL) {
-            fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
-            if (fd_out < 0) {
-                perror("open");
-                return -1;
-            }
-        }
-
-        if (stderr_path != NULL) {
-            fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
-            if (fd_err < 0) {
-                perror("open");
-                if (fd_out >= 0) {
-                    close(fd_out);
+            if (stdout_path != NULL) {
+                fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+                if (fd_out < 0) {
+                    perror("open");
+                    return -1;
                 }
-                return -1;
             }
-        }
 
-        int last_ret = 0;
-
-        for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-            const command *sub = &cmd->cmds[i];
-            int ret;
-            if (sub->type == TYPE_SIMPLE) {
-                ret = run_simple_with_fds(sub, fd_out, fd_err);
-            } else {
-                ret = run_command_if_complexe(sub, stdout_path, stderr_path);
+            if (stderr_path != NULL) {
+                fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+                if (fd_err < 0) {
+                    perror("open");
+                    if (fd_out >= 0) {
+                        close(fd_out);
+                    }
+                    return -1;
+                }
             }
-            last_ret = ret;
+
+            int last_ret = 0;
+
+            for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+                const command *sub = &cmd->cmds[i];
+                int ret;
+                if (sub->type == TYPE_SIMPLE) {
+                    ret = run_simple_with_fds(sub, fd_out, fd_err);
+                } else {
+                    ret = run_command_if_complexe(sub, stdout_path, stderr_path);
+                }
+                last_ret = ret;
+            }
+
+            if (fd_out >= 0) close(fd_out);
+            if (fd_err >= 0) close(fd_err);
+
+            return last_ret;
         }
-
-        if (fd_out >= 0) close(fd_out);
-        if (fd_err >= 0) close(fd_err);
-
-        return last_ret;
     }
 
     /* Toute la logique (SI/SQ + récursion) est dans run_complex_with_fds */
