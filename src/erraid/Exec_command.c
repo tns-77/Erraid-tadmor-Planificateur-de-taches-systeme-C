@@ -56,12 +56,14 @@ static int run_simple_with_fds(const command *cmd, int fd_out, int fd_err)
                 perror("dup2 stdout");
                 _exit(-1);
             }
+            close(fd_out);
         }
         if (fd_err >= 0) {
             if (dup2(fd_err, STDERR_FILENO) < 0) {
                 perror("dup2 stderr");
                 _exit(-1);
             }
+            close(fd_err);
         }
         execvp(argv[0], argv);
         perror("execvp");
@@ -115,7 +117,7 @@ int run_command_if_simple(const command *cmd,
     int fd_out = -1, fd_err = -1;
 
     if (stdout_path != NULL) {
-        fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+        fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd_out < 0) {
             perror("open");
             return -1;
@@ -123,7 +125,7 @@ int run_command_if_simple(const command *cmd,
     }
 
     if (stderr_path != NULL) {
-        fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+        fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd_err < 0) {
             perror("open");
             if (fd_out >= 0) close(fd_out);
@@ -164,33 +166,10 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
     }
 
     switch (cmd->type) {
-
         case TYPE_SEQUENCE: {
             int last_ret = 0;
-
             for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-                const command *sub = &cmd->cmds[i];
-
-                 if (sub->type == TYPE_SIMPLE && sub->args.argc > 0 && sub->args.argv[0]) {
-
-    const char *cmd0 = sub->args.argv[0]->data
-                       ? (const char *) sub->args.argv[0]->data
-                       : "(null)";
-
-    fprintf(stderr, "[SEQ] Exécution cmd #%u : %s\n", i, cmd0);
-}
-
-
-                int ret;
-
-                if (sub->type == TYPE_SIMPLE) {
-                    ret = run_simple_with_fds(sub, fd_out, fd_err);
-                } else {
-                    /* Très important : on passe LES MÊMES fds */
-                    ret = run_complex_with_fds(sub, fd_out, fd_err);
-                }
-
-                last_ret = ret;
+                last_ret = run_complex_with_fds(&cmd->cmds[i], fd_out, fd_err);
             }
             return last_ret;
         }
@@ -247,51 +226,6 @@ int run_command_if_complexe(const command *cmd,
         }
     }
 
-    switch (cmd->type) {
-
-    case TYPE_SEQUENCE: {
-            int fd_out = -1, fd_err = -1;
-
-            if (stdout_path != NULL) {
-                fd_out = open(stdout_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
-                if (fd_out < 0) {
-                    perror("open");
-                    return -1;
-                }
-            }
-
-            if (stderr_path != NULL) {
-                fd_err = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
-                if (fd_err < 0) {
-                    perror("open");
-                    if (fd_out >= 0) {
-                        close(fd_out);
-                    }
-                    return -1;
-                }
-            }
-
-            int last_ret = 0;
-
-            for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-                const command *sub = &cmd->cmds[i];
-                int ret;
-                if (sub->type == TYPE_SIMPLE) {
-                    ret = run_simple_with_fds(sub, fd_out, fd_err);
-                } else {
-                    ret = run_command_if_complexe(sub, stdout_path, stderr_path);
-                }
-                last_ret = ret;
-            }
-
-            if (fd_out >= 0) close(fd_out);
-            if (fd_err >= 0) close(fd_err);
-
-            return last_ret;
-        }
-    }
-
-    /* Toute la logique (SI/SQ + récursion) est dans run_complex_with_fds */
     int ret = run_complex_with_fds(cmd, fd_out, fd_err);
 
     if (fd_out >= 0) close(fd_out);

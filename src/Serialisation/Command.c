@@ -12,7 +12,18 @@
 #include <unistd.h>
 #include <linux/limits.h>
 
+typedef struct {
+    uint32_t num;
+    char name[NAME_MAX + 1];
+} subdir_t;
 
+static int cmp_subdir(const void *a, const void *b) {
+    const subdir_t *sa = (const subdir_t *)a;
+    const subdir_t *sb = (const subdir_t *)b;
+    if (sa->num < sb->num) return -1;
+    if (sa->num > sb->num) return 1;
+    return 0;
+}
 
 /**
  * Charge récursivement une commande à partir d’un répertoire "cmd".
@@ -57,8 +68,10 @@ command *command_load_from_directory(const char *dir){
     if (cmd->type == TYPE_SIMPLE) {
 
         snprintf(path, sizeof(path), "%s/argv", dir);
-        make_arguments_path(path, &cmd->args);
-
+        if (make_arguments_path(path, &cmd->args) != 0) {
+            free(cmd);
+            return NULL;
+        }
         cmd->nb_cmds = 0;
         cmd->cmds = NULL;
         return cmd;
@@ -73,59 +86,59 @@ command *command_load_from_directory(const char *dir){
     }
 
     struct dirent *ent;
-    uint32_t max_id = 0;
-    int have_id = 0;
+    size_t count = 0;
 
     /* 1ère passe : trouver le plus grand index numérique */
     while ((ent = readdir(d)) != NULL) {
 
-        if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, ".."))
+        if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) {
             continue;
+        }
 
         snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
 
+        char *endptr = NULL;
+        unsigned long id_ul = strtoul(ent->d_name, &endptr, 10);
+        if (*ent->d_name == '\0' || *endptr != '\0'){
+            continue;
+        }
+
         struct stat st;
         if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
-
-            if (isdigit((unsigned char)ent->d_name[0])) {
-                char *endptr = NULL;
-                unsigned long id_ul = strtoul(ent->d_name, &endptr, 10);
-                if (*ent->d_name != '\0' && *endptr == '\0') {
-                    uint32_t id = (uint32_t)id_ul;
-                    if (!have_id || id > max_id) {
-                        max_id = id;
-                        have_id = 1;
-                    }
-                }
-            }
+            (void)id_ul; /* juste pour valider le parsing */
+            count++;
         }
     }
 
     closedir(d);
 
-    if (!have_id) {
-        /* Pas de sous-commandes numériques : commande complexe vide */
-        cmd->nb_cmds = 0;
+    cmd->nb_cmds = (uint32_t)count;
+    if (count == 0) {
         cmd->cmds = NULL;
         return cmd;
     }
-
-    cmd->nb_cmds = max_id + 1;
     cmd->cmds = calloc(cmd->nb_cmds, sizeof(command));
     if (!cmd->cmds) {
         free(cmd);
         return NULL;
     }
 
-    /* 2ème passe : charger chaque sous-commande et la placer à l’indice id */
-
-    d = opendir(dir);
-    if (!d) {
+    subdir_t *subs = calloc(count, sizeof(subdir_t));
+    if (!subs) {
         free(cmd->cmds);
         free(cmd);
         return NULL;
     }
 
+    d = opendir(dir);
+    if (!d) {
+        free(subs);
+        free(cmd->cmds);
+        free(cmd);
+        return NULL;
+    }
+
+    size_t index = 0;
     while ((ent = readdir(d)) != NULL) {
 
         if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, ".."))
@@ -133,37 +146,41 @@ command *command_load_from_directory(const char *dir){
 
         snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
 
+        char *endptr = NULL;
+        unsigned long id_ul = strtoul(ent->d_name, &endptr, 10);
+        if (*ent->d_name == '\0' || *endptr != '\0')
+            continue;
+
         struct stat st;
         if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
-
-            if (isdigit((unsigned char)ent->d_name[0])) {
-
-                char *endptr = NULL;
-                unsigned long id_ul = strtoul(ent->d_name, &endptr, 10);
-                if (*ent->d_name == '\0' || *endptr != '\0')
-                    continue; // pas un entier pur
-
-                uint32_t id = (uint32_t)id_ul;
-                if (id >= cmd->nb_cmds)
-                    continue; // sécurité au cas où
-
-                char subpath[PATH_MAX];
-                snprintf(subpath, sizeof(subpath), "%s/%s", dir, ent->d_name);
-
-                /* chargement récursif */
-                command *sub = command_load_from_directory(subpath);
-                if (sub) {
-                    cmd->cmds[id].type    = sub->type;
-                    cmd->cmds[id].nb_cmds = sub->nb_cmds;
-                    cmd->cmds[id].cmds    = sub->cmds;
-                    cmd->cmds[id].args    = sub->args;
-                    free(sub); // on ne libère que le conteneur
-                }
-            }
+            if (index >= count) break;
+            subs[index].num = (uint32_t)id_ul;
+            strncpy(subs[index].name, ent->d_name, NAME_MAX);
+            subs[index].name[NAME_MAX] = '\0';
+            index++;
         }
     }
 
     closedir(d);
+
+    qsort(subs, count, sizeof(subdir_t), cmp_subdir);
+
+    for (size_t i = 0; i < count; i++) {
+        char subpath[PATH_MAX];
+        snprintf(subpath, sizeof(subpath), "%s/%s", dir, subs[i].name);
+
+        command *sub = command_load_from_directory(subpath);
+        if (!sub) {
+            free(subs);
+            command_free(cmd);
+            return NULL;
+        }
+
+        cmd->cmds[i] = *sub;
+        free(sub);
+    }
+
+    free(subs);
     return cmd;
 }
 
