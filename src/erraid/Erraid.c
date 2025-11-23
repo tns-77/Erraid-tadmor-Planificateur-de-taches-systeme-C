@@ -210,12 +210,12 @@ int timing_matches_now(const timing *t, const struct tm *now) {
     }
 
     uint64_t ts   = (uint64_t)when;
-    uint32_t code = (uint32_t)exitcode;
+    uint16_t code = (uint16_t)exitcode;
 
     // On s’aligne sur ton style dans Timing.c : on utilise write_uintXX
     // et on ne sur-vérifie pas leur retour.
     write_uint64(fd, ts);
-    write_uint32(fd, code);
+    write_uint16(fd, code);
 
     if (close(fd) < 0) {
         perror("append_time_exitcode: close");
@@ -245,6 +245,12 @@ int erraid_run(erraid *e, const char *tasks_root) {
             perror("erraid_run: localtime_r");
             sleep(60);
             continue;
+        }
+
+        if (now.tm_sec != 0) {
+            sleep(60 - now.tm_sec);
+            now_t = time(NULL);
+            localtime_r(&now_t, &now);
         }
 
         for (size_t i = 0; i < e->count; i++) {
@@ -285,11 +291,10 @@ int erraid_run(erraid *e, const char *tasks_root) {
 
             
         }
-
-        int secs = now.tm_sec;
-        int to_sleep = 60 - secs;
-        if (to_sleep <= 0)
-            to_sleep = 1;
+        now_t = time(NULL);
+        localtime_r(&now_t, &now);
+        int to_sleep = 60 - now.tm_sec;
+        if (to_sleep <= 0) to_sleep = 1;
         sleep(to_sleep);
     }
 
