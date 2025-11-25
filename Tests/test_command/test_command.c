@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include "Command.h"
+#include "../../src/Serialisation/Command.h"
 
 
 /**
@@ -8,6 +8,39 @@
  * Usage :
  *   ./test_command <path_to_cmd_directory>
  */
+
+void print_command2(const command *cmd, int indent) {
+    if (!cmd) return;
+
+    // indentation
+    for (int i = 0; i < indent; i++) printf("  ");
+
+    // afficher le type
+    switch(cmd->type) {
+        case TYPE_SIMPLE:   printf("TYPE: SI\n"); break;
+        case TYPE_SEQUENCE: printf("TYPE: SQ\n"); break;
+        case TYPE_PIPELINE: printf("TYPE: PL\n"); break;
+        case TYPE_IF:       printf("TYPE: IF\n"); break;
+        default:            printf("TYPE: UNKNOWN (%04x)\n", cmd->type);
+    }
+
+    if (cmd->type == TYPE_SIMPLE) {
+        for (int i = 0; i < indent; i++) printf("  ");
+        printf("ARGS: ");
+        if (cmd->args.argc > 0) {
+            for (uint32_t i = 0; i < cmd->args.argc; i++) {
+                String *s = cmd->args.argv[i];
+                printf("%.*s ", s->length, s->data);
+            }
+        }
+        printf("\n");
+    } else {
+        for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+            print_command2(&cmd->cmds[i], indent + 1);
+        }
+    }
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 2) {
         fprintf(stderr, "Usage: %s <path_to_cmd_directory>\n", argv[0]);
@@ -23,8 +56,9 @@ int main(int argc, char *argv[]) {
         return EXIT_FAILURE;
     }
 
-    // Afficher la structure de la commande
-    print_command_tree(cmd);
+
+    printf("Commande chargée depuis %s :\n", cmd_path);
+    print_command2(cmd, 0);
 
     // Libérer la mémoire
     if (command_free(cmd) != 0) {

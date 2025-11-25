@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include "../../Serialisation/String.h"
+#include "../../src/Serialisation/String.h"
 
 /* ============================================================
    Fonctions de test

@@ -3,8 +3,11 @@
         {
             "name": "Linux",
             "includePath": [
-                "${workspaceFolder}/**"
-            ],
+                "${workspaceFolder}/src/Serialisation",
+                "${workspaceFolder}/src",
+                "${workspaceFolder}/src/erraid"
+
+                ],
             "defines": [],
             "compilerPath": "/usr/bin/gcc",
             "cStandard": "c17",
