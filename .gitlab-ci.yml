@@ -5,7 +5,43 @@ test_string:
   stage: test
   image: gcc:latest
   script:
-    - echo "Compilation de tests_string..."
-    - gcc -Wall -Wextra -g -o tests_string Test/tests_string.c Serialisation/String.c
-    - echo "Exécution des tests..."
-    - ./tests_string
+    - echo "Compilation de test_string..."
+    - gcc -Wall -Wextra -g -o Tests/test_string/test_string Tests/test_string/test_string.c src/Serialisation/String.c
+    - echo "Exécution des tests String..."
+    - ./Tests/test_string/test_string
+
+test_arguments:
+  stage: test
+  image: gcc:latest
+  script:
+    - echo "Compilation de test_arguments..."
+    - gcc -Wall -Wextra -g -o Tests/test_arguments/test_arguments Tests/test_arguments/test_arguments.c src/Serialisation/Arguments.c src/Serialisation/String.c
+    - echo "Exécution des tests Arguments..."
+    - ./Tests/test_arguments/test_arguments Tests/test_arguments/argv
+
+test_timing:
+  stage: test
+  image: gcc:latest
+  script:
+    - echo "Compilation de test_timing..."
+    - gcc -Wall -Wextra -g -o Tests/test_timing/test_timing Tests/test_timing/test_timing.c src/Serialisation/Timing.c src/Serialisation/integers.c
+    - echo "Exécution des tests Timing..."
+    - ./Tests/test_timing/test_timing Tests/test_timing/timings
+
+test_command:
+  stage: test
+  image: gcc:latest
+  script:
+    - echo "Compilation de test_command..."
+    - gcc -Wall -Wextra -g -o Tests/test_command/test_command Tests/test_command/test_command.c src/Serialisation/Command.c src/Serialisation/Arguments.c src/Serialisation/String.c src/Serialisation/Timing.c src/Serialisation/integers.c
+    - echo "Exécution des tests Command..."
+    - ./Tests/test_command/test_command Tests/test_command/arbo1/tasks/0/cmd
+
+test_erraid:
+  stage: test
+  image: gcc:latest
+  script:
+    - echo "Compilation de test_erraid..."
+    - gcc -Wall -Wextra -g -Isrc/Serialisation -Isrc/erraid -o Tests/test_erraid/test_erraid Tests/test_erraid/test_erraid.c src/erraid/Erraid.c src/erraid/Task.c src/erraid/Exec_command.c src/Serialisation/Command.c src/Serialisation/Timing.c src/Serialisation/Arguments.c src/Serialisation/String.c src/Serialisation/integers.c
+    - echo "Exécution des tests Erraid..."
+    - ./Tests/test_erraid/test_erraid Tests/Arborescence/tmp-username-erraid/tasks 0
