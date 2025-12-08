@@ -275,22 +275,25 @@ int erraid_run(erraid *e, const char *tasks_root) {
                      "%s/%u/stderr", tasks_root, t->id);
 
             int ret = 0;
+            int pidq = fork() ; 
+            if (pidq == 0) {
+                if (t->cmd->type == TYPE_SIMPLE) {
+                    ret = run_command_if_simple(t->cmd,
+                                                stdout_path,
+                                                stderr_path);
+                } else {
+                    ret = run_command_if_complexe(t->cmd,
+                                                stdout_path,
+                                                stderr_path);
+                }
 
-            if (t->cmd->type == TYPE_SIMPLE) {
-                ret = run_command_if_simple(t->cmd,
-                                            stdout_path,
-                                            stderr_path);
-            } else {
-                ret = run_command_if_complexe(t->cmd,
-                                            stdout_path,
-                                            stderr_path);
-            }
-
-            /* Mise à jour du fichier times-exitcodes (format binaire) */
-            if (append_time_exitcode(tasks_root, t, now_t, ret) != 0) {
-                fprintf(stderr,
-                        "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %u\n",
-                        t->id);
+                /* Mise à jour du fichier times-exitcodes (format binaire) */
+                if (append_time_exitcode(tasks_root, t, now_t, ret) != 0) {
+                    fprintf(stderr,
+                            "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %u\n",
+                            t->id);
+                }
+                exit(0);
             }
         (void)ret; // pour l’instant on évite un warning
 
