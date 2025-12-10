@@ -10,7 +10,7 @@
  *
  * @return pointeur vers la Task nouvellement créée
  */
-task *make_task(uint32_t id, command *cmd, timing *timing) {
+task *make_task(uint64_t id, command *cmd, timing *timing) {
     task *t = malloc(sizeof(task));
     if (!t) return NULL;
 

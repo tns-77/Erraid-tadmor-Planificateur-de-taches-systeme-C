@@ -18,12 +18,13 @@
  *   - la lecture des timings (read_timing)
  *   - la structure Task définie dans Task.h
  *
- * Auteur : BOUNZOU Kenz
+ * Auteur : BOUNZOU Kenz -TALBI Anis
  */
 
 #include "integers.h"   // en haut du fichier si pas déjà fait
 #include "Task.h"
 #include "Erraid.h"
+#include "Protocole.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <dirent.h>
@@ -38,6 +39,12 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <errno.h>
+#include <sys/select.h>  // pour select(), fd_set, FD_ZERO, FD_SET
+#include <sys/time.h>    
+
 
 
 erraid *erraid_create() {
@@ -71,7 +78,7 @@ void erraid_free(erraid *e) {
  * - task_dir : chemin vers le dossier (ex: "tasks/412")
  * - id       : identifiant numérique (412)
  */
-task *load_single_task(const char *task_dir, uint32_t id) {
+task *load_single_task(const char *task_dir, uint64_t id) {
     task *t = calloc(1, sizeof(task));
     if (!t) return NULL;
 
@@ -143,7 +150,7 @@ int erraid_load_tasks(erraid *e, const char *tasks_root) {
         }
 
         /* convertir le nom du dossier en id numérique */
-        uint32_t id = (uint32_t)strtoul(ent->d_name, NULL, 10);
+        uint64_t id = (uint64_t)strtoul(ent->d_name, NULL, 10);
 
         task *t = load_single_task(fullpath, id);
         if (!t) {
@@ -201,7 +208,7 @@ static int append_time_exitcode(const char *tasks_root,
     if (!tasks_root || !t) return -1;
 
     char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/%u/times-exitcodes", tasks_root, t->id);
+    snprintf(path, sizeof(path), "%s/%lu/times-exitcodes", tasks_root, t->id);
 
     int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd < 0) {
@@ -237,7 +244,63 @@ int erraid_run(erraid *e, const char *tasks_root) {
         return -1;
     }
 
+    /* --- Création des pipes --- */
+
+    const char *pipes_dir = "pipes"; // sous-dossier pipes
+    char request_pipe[PATH_MAX];
+    char reply_pipe[PATH_MAX];
+
+    snprintf(request_pipe, sizeof(request_pipe), "%s/%s", pipes_dir, "erraid-request-pipe");
+    snprintf(reply_pipe, sizeof(reply_pipe), "%s/%s", pipes_dir, "erraid-reply-pipe");
+
+    if (mkfifo(request_pipe, 0666) < 0 && errno != EEXIST) {
+        perror("mkfifo request_pipe");
+        return -1;
+    }
+
+    if (mkfifo(reply_pipe, 0666) < 0 && errno != EEXIST) {
+        perror("mkfifo reply_pipe");
+        return -1;
+    }
+
+    printf("Pipes créés ou déjà existants dans '%s'\n", pipes_dir);
+
+     /* --- Fin création des pipes --- */ 
+
+     /* --- Ouverture des pipes --- */
+    int req_fd = open(request_pipe, O_RDONLY | O_NONBLOCK);
+    if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
+
+    int rep_fd = open(reply_pipe, O_WRONLY);
+    if (rep_fd < 0) { perror("ouverture reply_pipe"); exit(1); }
+
+     /* --- Fin ouverture des pipes  ---*/     
+    
+
+
     while (1) {
+
+        /* --- Gestion des requêtes via select() --- */
+
+        fd_set readfds;
+        FD_ZERO(&readfds);
+        FD_SET(req_fd, &readfds);
+
+        int nfds = req_fd + 1;
+
+         /* timeout NULL → select attend indéfiniment une requête */
+        int ready = select(nfds, &readfds, NULL, NULL, NULL);
+
+        if (ready < 0) {
+            perror("select");
+        }
+
+         /* Si une requête est présente */
+        if (FD_ISSET(req_fd, &readfds)) {
+            handle_request(req_fd,rep_fd,e); 
+        }
+        
+        /* --- Fin gestion des requêtes --- */
         time_t now_t = time(NULL);
         if (now_t == (time_t)-1) {
             perror("erraid_run: time");
@@ -270,9 +333,9 @@ int erraid_run(erraid *e, const char *tasks_root) {
             char stderr_path[PATH_MAX];
 
             snprintf(stdout_path, sizeof(stdout_path),
-                     "%s/%u/stdout", tasks_root, t->id);
+                     "%s/%lu/stdout", tasks_root, t->id);
             snprintf(stderr_path, sizeof(stderr_path),
-                     "%s/%u/stderr", tasks_root, t->id);
+                     "%s/%lu/stderr", tasks_root, t->id);
 
             int ret = 0;
             int pidq = fork() ; 
@@ -290,7 +353,7 @@ int erraid_run(erraid *e, const char *tasks_root) {
                 /* Mise à jour du fichier times-exitcodes (format binaire) */
                 if (append_time_exitcode(tasks_root, t, now_t, ret) != 0) {
                     fprintf(stderr,
-                            "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %u\n",
+                            "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %lu\n",
                             t->id);
                 }
                 exit(0);
@@ -309,5 +372,71 @@ int erraid_run(erraid *e, const char *tasks_root) {
     return 0;
 }
 
+/*
+ * Lit une requête depuis le pipe et agit en conséquence:
+ * - D'abbord on décripte le message reçu à travers le pipe en lisant le OPCODE.
+ * - Puis selon le code reçu , on remplit la structure reply dans l'ordre.
+ * - Finalement on renvoie la structure dans le pipe en respectant la séralisation dans protocole.md 
+ * req_fd : descripteur du pipe de requête
+ * rep_fd : descripteur du pipe de réponse
+ 
+void handle_request(int req_fd, int rep_fd, erraid *e ) {
+        request req;
+        req.opcode = read_uint16(req_fd);
+        req.taskid = 0; 
+        if (req.opcode == OPCODE_TIMES || req.opcode == OPCODE_STDOUT || req.opcode == OPCODE_STDERR) {
+        // Ces requêtes ont un taskid
+            req.taskid = read_uint64(req_fd);
+        }
+        reply rep;
+        rep.anstype = ANSTYPE_OK; // par défaut
+        rep.ok_data.nb_tasks = 0;
+        rep.ok_data.tasks = NULL;
+        rep.ok_data.nb_runs = 0;
+        rep.ok_data.runs = NULL;
+        rep.ok_data.output = NULL;
+
+        switch(req.opcode) {
+
+        case OPCODE_LIST:
+
+            printf("[DEBUG] Requête LIST reçue\n");
+            // On commence par remplir la structure reply en récupérant les tasks dans le tableau de erraid
+            rep.anstype = ANSTYPE_OK;
+            rep.ok_data.nb_tasks = e->count;
+            rep.ok_data.tasks = malloc(e->count * sizeof(*rep.ok_data.tasks));
+            if (!rep.ok_data.tasks) {
+                perror("Erreur ") ; 
+                break;
+            }
+        
+            for (uint64_t i = 0; i < e->count; i++) {
+                rep.ok_data.tasks[i].taskid = e->tasks[i]->id;
+                rep.ok_data.tasks[i].cmd    = e->tasks[i]->cmd;
+                rep.ok_data.tasks[i].timing = e->tasks[i]->timing;
+            } 
+            break;
+
+        case OPCODE_TIMES:
+            printf("[DEBUG] Requête TIMES pour taskid=%lu\n", req.taskid);
+            // Ici tu lis les exitcodes et tu remplis rep.ok_data.runs
+            break;
+        case OPCODE_STDOUT:
+            printf("[DEBUG] Requête STDOUT pour taskid=%lu\n", req.taskid);
+            // Ici tu lis tasks/TASKID/stdout et tu mets dans rep.ok_data.output
+            break;
+        case OPCODE_STDERR:
+            printf("[DEBUG] Requête STDERR pour taskid=%lu\n", req.taskid);
+            // Ici tu lis tasks/TASKID/stderr et tu mets dans rep.ok_data.output
+            break;
+        default:
+            printf("[DEBUG] Requête inconnue: 0x%X\n", req.opcode);
+            rep.anstype = ANSTYPE_ER;
+            rep.err_data.errcode = 0xFFFF; // code générique
+            break;
+    }
+
+}
+*/     
 
 

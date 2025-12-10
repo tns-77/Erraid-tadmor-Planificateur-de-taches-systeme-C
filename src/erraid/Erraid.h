@@ -13,7 +13,7 @@ erraid *erraid_create();
 
 // Libère tout
 void erraid_free(erraid *e);
-task *load_single_task(const char *task_dir, uint32_t id);
+task *load_single_task(const char *task_dir, uint64_t id);
 
 // Charge les tâches depuis l'arborescence tasks/
 int erraid_load_tasks(erraid *e, const char *tasks_root);
