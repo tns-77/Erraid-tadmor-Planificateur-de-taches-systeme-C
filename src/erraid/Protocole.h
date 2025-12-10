@@ -34,7 +34,7 @@
 
 /* Structure représentant une requête du client */
 typedef struct {
-    uint16_t opcode;   // OPCODE_LIST / OPCODE_TIMES / OPCODE_STDOUT / OPCODE_STDERR
+    uint16_t opcode;   // OPCODE_LIST / OPCODE_TIMES / OPCODE_STDOUT / OPCODE_STDERR pour le 2ème Jalon 
     uint64_t taskid;   // identifiant de la tâche (0 si non applicable, ex : LIST)
     timing *timing;      // pour CREATE / COMBINE
     command *cmd;        // pour CREATE
@@ -72,5 +72,85 @@ typedef struct {
         } err_data;
     };
 } reply;
+
+/**
+ * free_request - Libère dynamiquement une requête
+ *
+ * Cette fonction libère tous les champs alloués dynamiquement dans
+ * la structure request, à savoir :
+ *   - timing
+ *   - cmd
+ *   - task_ids
+ *
+ * Puis libère la structure request elle-même.
+ */
+void free_request(request *req) {
+    if (!req) return;
+
+    if (req->timing) {
+        free(req->timing);
+        req->timing = NULL;
+    }
+
+    if (req->cmd) {
+        command_free(req->cmd);
+        req->cmd = NULL;
+    }
+
+    if (req->task_ids) {
+        free(req->task_ids);
+        req->task_ids = NULL;
+    }
+
+    free(req);
+}
+
+/**
+ * free_reply - Libère dynamiquement une réponse
+ *
+ * Cette fonction libère tous les champs alloués dynamiquement dans
+ * la structure reply si nécessaire :
+ *   - ok_data.tasks (avec cmd et timing de chaque tâche)
+ *   - ok_data.runs
+ *   - ok_data.output
+ *
+ * Puis libère la structure reply elle-même.
+ */
+void free_reply(reply *rep) {
+    if (!rep) return;
+
+    if (rep->anstype == ANSTYPE_OK) {
+        /* Libération du tableau de tâches et de leurs champs */
+        if (rep->ok_data.tasks) {
+            for (uint32_t i = 0; i < rep->ok_data.nb_tasks; i++) {
+                if (rep->ok_data.tasks[i].cmd) {
+                    command_free(rep->ok_data.tasks[i].cmd);
+                    rep->ok_data.tasks[i].cmd = NULL;
+                }
+                if (rep->ok_data.tasks[i].timing) {
+                    free(rep->ok_data.tasks[i].timing);
+                    rep->ok_data.tasks[i].timing = NULL;
+                }
+            }
+            free(rep->ok_data.tasks);
+            rep->ok_data.tasks = NULL;
+        }
+
+        /* Libération du tableau de runs */
+        if (rep->ok_data.runs) {
+            free(rep->ok_data.runs);
+            rep->ok_data.runs = NULL;
+        }
+
+        /* Libération du contenu stdout/stderr */
+        if (rep->ok_data.output) {
+            free(rep->ok_data.output);
+            rep->ok_data.output = NULL;
+        }
+    }
+
+    free(rep);
+}
+
 
 #endif
