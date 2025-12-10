@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "../Serialisation/Command.h" // pour la commande de la tâche
 #include "../Serialisation/Timing.h"  // pour le timing
+#include "../Serialisation/String.h"  // pour le contenu stdout/stderr
 
 /*
  * Protocole de communication entre le client (tadmor) et le démon (erraid)
@@ -63,7 +64,7 @@ typedef struct {
             } *tasks;                // tableau de tâches
             uint32_t nb_runs;        // nombre de runs pour TIMES_EXITCODES
             task_run_wrapper *runs;  // tableau des runs
-            char *output;            // contenu stdout ou stderr pour SO/SE
+            String output;            // contenu stdout ou stderr pour SO/SE
         } ok_data;
 
         /* Si anstype == ER */
@@ -142,11 +143,10 @@ void free_reply(reply *rep) {
             rep->ok_data.runs = NULL;
         }
 
-        /* Libération du contenu stdout/stderr */
-        if (rep->ok_data.output) {
-            free(rep->ok_data.output);
-            rep->ok_data.output = NULL;
-        }
+        /* Libération du contenu stdout/stderr , je n'utilise pas free_string car dans mes structures j'ai un String et non un String* , jene veux pas m'embêter avec un pointeur pour rien */
+        rep->ok_data.output.length = 0;
+        rep->ok_data.output.data = NULL;
+
     }
 
     free(rep);

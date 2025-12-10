@@ -54,12 +54,14 @@ int main() {
     rep->ok_data.runs[1].time = 2000;
     rep->ok_data.runs[1].exitcode = 1;
 
-    // Contenu pour OPCODE_STDOUT/STDERR
-    rep->ok_data.output = strdup("Contenu test");
+     // Contenu stdout/stderr avec make_string
+    rep->ok_data.output = *make_string("Contenu test"); 
+
+    
 
     printf("[DEBUG] Reply créée : anstype=0x%X, taskid[0]=%lu, nb_runs=%u, output=%s\n",
            rep->anstype, rep->ok_data.tasks[0].taskid,
-           rep->ok_data.nb_runs, rep->ok_data.output);
+           rep->ok_data.nb_runs, rep->ok_data.output.data);
 
     printf("[INFO] Libération de la reply...\n");
     free_reply(rep);
