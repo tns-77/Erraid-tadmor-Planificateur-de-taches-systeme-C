@@ -10,8 +10,6 @@
  *
  * Les requêtes du client sont identifiées par un OPCODE.
  * Les réponses du démon sont identifiées par un ANSTYPE.
- * Les structures ci-dessous correspondent uniquement aux requêtes et réponses
- * nécessaires pour le jalon 2.
  */
 
 /* OPCODES pour les requêtes */
@@ -19,6 +17,12 @@
 #define OPCODE_TIMES  0x5458 // 'TX' : historique des exécutions d'une tâche
 #define OPCODE_STDOUT 0x534F // 'SO' : dernier stdout d'une tâche
 #define OPCODE_STDERR 0x5345 // 'SE' : dernier stderr d'une tâche
+#define OPCODE_CREATE 0x4352 // 'CR' : créer une tâche simple
+#define OPCODE_COMBINE 0x4342 // 'CB'  : combiner plusieurs tâches
+#define OPCODE_REMOVE  0x524D // 'RM'  : supprimer une tâche
+#define OPCODE_TERMINATE 0x4B49 // 'TM' : arrêter le démon
+
+
 
 /* ANSTYPES pour les réponses */
 #define ANSTYPE_OK 0x4F4B // 'OK' : succès
@@ -32,6 +36,11 @@
 typedef struct {
     uint16_t opcode;   // OPCODE_LIST / OPCODE_TIMES / OPCODE_STDOUT / OPCODE_STDERR
     uint64_t taskid;   // identifiant de la tâche (0 si non applicable, ex : LIST)
+    timing *timing;      // pour CREATE / COMBINE
+    command *cmd;        // pour CREATE
+    uint16_t combine_type; // pour COMBINE
+    uint32_t nb_tasks;     // pour COMBINE
+    uint64_t *task_ids;    // tableau pour COMBINE
 } request;
 
 /* Structure représentant un run d'une tâche */
