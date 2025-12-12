@@ -57,11 +57,7 @@ typedef struct {
         /* Si anstype == OK */
         struct {
             uint32_t nb_tasks;       // nombre de tâches pour LIST
-            struct {
-                uint64_t taskid;     // identifiant de la tâche
-                timing *timing;      // timing de la tâche
-                command *cmd;        // commande associée
-            } *tasks;                // tableau de tâches
+            task  *tasks;                // tableau de tâches
             uint32_t nb_runs;        // nombre de runs pour TIMES_EXITCODES
             task_run_wrapper *runs;  // tableau des runs
             String output;            // contenu stdout ou stderr pour SO/SE
