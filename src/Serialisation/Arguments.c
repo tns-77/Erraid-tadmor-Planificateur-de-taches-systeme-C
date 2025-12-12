@@ -146,3 +146,19 @@ void print_arguments(const arguments *a) {
         }
     }
 }
+
+int serialize_arguments(int fd, const arguments *args) {
+    if (!args) return -1;
+
+    uint32_t be_argc = htobe32(args->argc);
+
+    if (write(fd, &be_argc, 4) != 4)
+        return -1;
+
+    for (uint32_t i = 0; i < args->argc; i++) {
+        if (serialize_string(fd, &args->argv[i]) < 0)
+            return -1;
+    }
+
+    return 0;
+}
