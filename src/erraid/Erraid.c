@@ -375,52 +375,100 @@ int erraid_run(erraid *e, const char *tasks_root) {
 /*
  * Lit une requête depuis le pipe et agit en conséquence:
  * - D'abbord on décripte le message reçu à travers le pipe en lisant le OPCODE.
- * - Puis selon le code reçu , on remplit la structure reply dans l'ordre.
  * - Finalement on renvoie la structure dans le pipe en respectant la séralisation dans protocole.md 
+ * La structure request/reply ici aide seulement à l'organisation de la réponse
  * req_fd : descripteur du pipe de requête
  * rep_fd : descripteur du pipe de réponse
+ */
  
 void handle_request(int req_fd, int rep_fd, erraid *e ) {
         request req;
         req.opcode = read_uint16(req_fd);
         req.taskid = 0; 
         if (req.opcode == OPCODE_TIMES || req.opcode == OPCODE_STDOUT || req.opcode == OPCODE_STDERR) {
-        // Ces requêtes ont un taskid
+        // Ces requêtes ont un taskid, donc je récup l'identifiant  pour chercher le bon task 
             req.taskid = read_uint64(req_fd);
         }
-        reply rep;
-        rep.anstype = ANSTYPE_OK; // par défaut
-        rep.ok_data.nb_tasks = 0;
-        rep.ok_data.tasks = NULL;
-        rep.ok_data.nb_runs = 0;
-        rep.ok_data.runs = NULL;
-        rep.ok_data.output = NULL;
-
+        // JE NE CONSTRUIT PAS LA REPLY , C'EST JUSTE POUR LES READ/WRITE DANS LES BON FORMATS , 
+        //JE ME CASSE PAS LA TÊTE AVEC LES POINTEURS DANS TASK  
         switch(req.opcode) {
 
         case OPCODE_LIST:
 
             printf("[DEBUG] Requête LIST reçue\n");
-            // On commence par remplir la structure reply en récupérant les tasks dans le tableau de erraid
-            rep.anstype = ANSTYPE_OK;
-            rep.ok_data.nb_tasks = e->count;
-            rep.ok_data.tasks = malloc(e->count * sizeof(*rep.ok_data.tasks));
-            if (!rep.ok_data.tasks) {
-                perror("Erreur ") ; 
-                break;
-            }
-        
+            // Réponse OK
+            write_uint16(rep_fd, ANSTYPE_OK);
+                
+            // Nombre de tâches
+            write_uint64(rep_fd, e->count);
+                
             for (uint64_t i = 0; i < e->count; i++) {
-                rep.ok_data.tasks[i].taskid = e->tasks[i]->id;
-                rep.ok_data.tasks[i].cmd    = e->tasks[i]->cmd;
-                rep.ok_data.tasks[i].timing = e->tasks[i]->timing;
+                task *t = e->tasks[i];
+            
+                // TASKID
+                write_uint64(rep_fd, t->id);
+            
+                // TIMING
+                if (serialize_timing(rep_fd, &t->timing) < 0) {
+                    fprintf(stderr, "[ERREUR] serialize_timing\n");
+                    return;
+                }
+            
+                // COMMAND
+                if (serialize_command(rep_fd, &t->cmd) < 0) {
+                    fprintf(stderr, "[ERREUR] serialize_command\n");
+                    return;
+                }
             } 
             break;
 
         case OPCODE_TIMES:
+
             printf("[DEBUG] Requête TIMES pour taskid=%lu\n", req.taskid);
-            // Ici tu lis les exitcodes et tu remplis rep.ok_data.runs
+
+            // Chercher la tâche
+            task *t = NULL;
+            for (size_t i = 0; i < e->count; i++) {
+                if (e->tasks[i]->id == req.taskid) {
+                    t = e->tasks[i];
+                    break;
+                }
+            }
+            if (!t) {
+                // ERREUR NF
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, 0x4E46);
+                break;
+            }
+        
+            // Ouvrir le fichier times-exitcodes, je suis pas très sûr de code par contre pour l'ouverture 
+            char path[PATH_MAX];
+            snprintf(path, sizeof(path), "tasks/%lu/times-exitcodes", t->id);
+            int fd = open(path, O_RDONLY);
+            if (fd < 0) {
+                perror("open times-exitcodes");
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, 0x4E46); // pas trouvé
+                break;
+            }
+        
+            // Compter le nombre d'enregistrements
+            off_t sz = lseek(fd, 0, SEEK_END);
+            lseek(fd, 0, SEEK_SET);
+            uint32_t nbruns = sz / (8+2); // 8+2 = 10 octets par run
+            write_uint16(rep_fd, ANSTYPE_OK);
+            write_uint32(rep_fd, nbruns);
+        
+            for (uint32_t i = 0; i < nbruns; i++) {
+                uint64_t time = read_uint64(fd);
+                uint16_t code = read_uint16(fd);
+                write_uint64(rep_fd, time);
+                write_uint16(rep_fd, code);
+            }
+        
+            close(fd);
             break;
+            
         case OPCODE_STDOUT:
             printf("[DEBUG] Requête STDOUT pour taskid=%lu\n", req.taskid);
             // Ici tu lis tasks/TASKID/stdout et tu mets dans rep.ok_data.output
@@ -431,12 +479,10 @@ void handle_request(int req_fd, int rep_fd, erraid *e ) {
             break;
         default:
             printf("[DEBUG] Requête inconnue: 0x%X\n", req.opcode);
-            rep.anstype = ANSTYPE_ER;
-            rep.err_data.errcode = 0xFFFF; // code générique
             break;
     }
 
 }
-*/     
+ 
 
 

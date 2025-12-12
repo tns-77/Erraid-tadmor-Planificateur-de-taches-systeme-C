@@ -38,7 +38,13 @@
 
 
 
-
+/**
+ * Sérialise une string selon le format :
+ *   LENGTH <uint32 BE>
+ *   DATA[0..L-1] <uint8>
+ *
+ * Retourne 0 en cas de succès, -1 en cas d'erreur.
+ */
 int serialize_string(int fd, const String *s) {
     if (!s) {
         return -1;
