@@ -373,6 +373,82 @@ int erraid_run(erraid *e, const char *tasks_root) {
 }
 
 /*
+ * Envoie au client le contenu d'un fichier de sortie (stdout ou stderr)
+ * de la dernière exécution complète d'une tâche.
+ *
+ * Format en cas de succès :
+ *   ANSTYPE = 'OK'
+ *   OUTPUT  = <string> (uint32 length + bytes, sans '\0')
+ *
+ * En cas d'erreur :
+ *   - 'NR' si la tâche n'a jamais été exécutée (fichier absent)
+ */
+static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *filename)
+{
+    char path[256];
+    // de la forme task/taskid/(stdout ou stderr)
+    snprintf(path, sizeof(path), "tasks/%lu/%s",
+             (unsigned long)taskid, filename);
+
+    // ouverture du fichier de sortie
+    int fd = open(path, O_RDONLY);
+
+    //erreur 
+    if (fd < 0) {
+        write_uint16(rep_fd, ANSTYPE_ER);
+        write_uint16(rep_fd, ERRCODE_NR);
+        return;
+    }
+
+    // récupération du size du fichier 
+    struct stat st;
+
+
+    if (fstat(fd, &st) < 0) {
+        close(fd);
+        write_uint16(rep_fd, ANSTYPE_ER);
+        write_uint16(rep_fd, 0x4E52); // 'NR'
+        return;
+    }
+
+    //Taille envoyée dans le champ <string> 
+    uint32_t sze = (uint32_t) st.st_size;
+    char *buf = NULL;
+
+    if (sze > 0) {
+        // Lecture complète du fichier en mémoire 
+        buf = malloc(sze);
+        if (!buf) {
+            close(fd);
+            write_uint16(rep_fd, ANSTYPE_ER);
+            write_uint16(rep_fd, 0x4E52); // 'NR'
+            return;
+        }
+
+        uint32_t point = 0;
+
+        while (point < sze) {
+            ssize_t r = read(fd, buf + point, sze - point);
+            if (r <= 0)
+                break;
+            point += r;
+        }
+        sze = point; /* Taille réellement lue */
+    }
+
+    close(fd);
+
+    /* Réponse OK + OUTPUT<string> */
+    write_uint16(rep_fd, ANSTYPE_OK);
+    write_uint32(rep_fd, sze);
+    if (sze > 0)
+        write(rep_fd, buf, sze);
+
+    free(buf);
+}
+
+
+/*
  * Lit une requête depuis le pipe et agit en conséquence:
  * - D'abbord on décripte le message reçu à travers le pipe en lisant le OPCODE.
  * - Finalement on renvoie la structure dans le pipe en respectant la séralisation dans protocole.md 
@@ -469,14 +545,54 @@ void handle_request(int req_fd, int rep_fd, erraid *e ) {
             close(fd);
             break;
             
-        case OPCODE_STDOUT:
+        case OPCODE_STDOUT: {
             printf("[DEBUG] Requête STDOUT pour taskid=%lu\n", req.taskid);
-            // Ici tu lis tasks/TASKID/stdout et tu mets dans rep.ok_data.output
+
+            // vérification de l'existence de la tâche demandée coté client
+            task *t = NULL;
+            for (size_t i = 0; i < e->count; i++) {
+                if (e->tasks[i]->id == req.taskid) {
+                    t = e->tasks[i];
+                    break;
+                }
+            }
+
+            // tache inexistante 
+            if (!t) {
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, 0x4E46); // 'NF'
+                break;
+            }
+
+            // envoie du stdout
+            send_output_file_or_error(rep_fd, req.taskid, "stdout");
             break;
-        case OPCODE_STDERR:
+        }       
+
+        case OPCODE_STDERR: {
             printf("[DEBUG] Requête STDERR pour taskid=%lu\n", req.taskid);
-            // Ici tu lis tasks/TASKID/stderr et tu mets dans rep.ok_data.output
+
+            // vérification de l'existence de la tâche demandée coté client
+            task *t = NULL;
+            for (size_t i = 0; i < e->count; i++) {
+                if (e->tasks[i]->id == req.taskid) {
+                    t = e->tasks[i];
+                    break;
+                }
+            }
+
+            // tache inexistante 
+            if (!t) {
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, 0x4E46); // 'NF'
+                break;
+            }
+
+            // Envoi du stderr de la dernière exécution 
+            send_output_file_or_error(rep_fd, req.taskid, "stderr");
             break;
+        }
+
         default:
             printf("[DEBUG] Requête inconnue: 0x%X\n", req.opcode);
             break;
