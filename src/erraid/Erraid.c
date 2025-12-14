@@ -476,7 +476,7 @@ void handle_request(int req_fd, int rep_fd, erraid *e ) {
             write_uint16(rep_fd, ANSTYPE_OK);
                 
             // Nombre de tâches
-            write_uint64(rep_fd, e->count);
+            write_uint32(rep_fd, e->count);
                 
             for (uint64_t i = 0; i < e->count; i++) {
                 task *t = e->tasks[i];
