@@ -3,27 +3,23 @@
 #include <unistd.h>
 #include <string.h>
 #include <stdint.h>
-#include <inttypes.h>
+#include <linux/limits.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <getopt.h>
 #include <time.h>
-#include <linux/limits.h>
-#include "Protocole.h"   // OPCODE_*, ANSTYPE_*, ERRCODE_*, reply, task_run_wrapper
-#include "Task.h"        // task (id, cmd*, timing*)
-#include "Timing.h"      // timing
-#include "Command.h"     // command, TYPE_SIMPLE, TYPE_SEQUENCE
-
+#include "../erraid/Protocole.h"
+#include "../Serialisation/Timing.h"
+#include "../Serialisation/Command.h"
+#include "../Serialisation/String.h"
+#include "../Serialisation/integers.h"
+#include "../erraid/Task.h"
+#include <getopt.h>
+#include <inttypes.h>
 
 static void usage(const char *prog) {
     fprintf(stderr,
-        "Usage:\n"
-        "  %s [-p PIPES_DIR] -l\n"
-        "  %s [-p PIPES_DIR] -x TASKID\n"
-        "  %s [-p PIPES_DIR] -o TASKID\n"
-        "  %s [-p PIPES_DIR] -e TASKID\n",
+        "Usage:\n  %s [-p PIPES_DIR] -l\n  %s [-p PIPES_DIR] -x TASKID\n  %s [-p PIPES_DIR] -o TASKID\n  %s [-p PIPES_DIR] -e TASKID\n",
         prog, prog, prog, prog);
-    exit(EXIT_FAILURE);
 }
 
 static void print_error_reply(const reply *rep) {
@@ -124,7 +120,6 @@ static void timing_to_cron3(const timing *t, char **out_min, char **out_hour, ch
     *out_hour = bitset_to_list_24(t->hours);
     *out_day  = bitset_to_list_7(t->daysOfWeek);
 }
-
 
 typedef struct {
     char *data;
@@ -301,10 +296,175 @@ static void print_reply(uint16_t opcode, const reply *rep) {
     }
 }
 
+static int open_pipes(const char *pipes_dir, int *req, int *rep) {
+    char req_path[PATH_MAX];
+    char rep_path[PATH_MAX];
+
+    snprintf(req_path, sizeof(req_path), "%s/%s", pipes_dir, "erraid-request-pipe");
+    snprintf(rep_path, sizeof(rep_path), "%s/%s", pipes_dir, "erraid-reply-pipe");
+
+    int req_fd = open(req_path, O_WRONLY);
+    if (req_fd < 0) {
+        perror("open request pipe");
+        return -1;
+    }
+
+    int rep_fd = open(rep_path, O_RDONLY);
+    if (rep_fd < 0) {
+        perror("open reply pipe");
+        close(req_fd);
+        return -1;
+    }
+
+    *req = req_fd;
+    *rep = rep_fd;
+
+    return 0;
+}
+
+static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
+    write_uint16(req_fd, opcode);
+    if (opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR) {
+            write_uint64(req_fd, taskid);
+    } else if (opcode != OPCODE_LIST) {
+            fprintf(stderr, "Opcode inconnu\n");
+            return -1;
+    }
+    return 0;
+}
+
+static reply *read_reply(uint16_t opcode, int rep_fd) {
+    reply *rep = calloc(1, sizeof(reply));
+    if(rep == NULL) {
+        perror("malloc");
+        return NULL;
+    }
+
+    rep->anstype = read_uint16(rep_fd);
+
+    if (rep->anstype == ANSTYPE_ER) {
+        rep->err_data.errcode = read_uint16(rep_fd);
+        if (rep->err_data.errcode == ERRCODE_NF) {
+            fprintf(stderr, "tâche non trouvée\n");
+        } else if (rep->err_data.errcode == ERRCODE_NR) {
+            fprintf(stderr, "tâche jamais exécutée\n");
+        } else {
+            fprintf(stderr, "Erreur inconnue (code=0x%04x)\n", rep->err_data.errcode);
+        }
+        return rep;
+    } else if (rep->anstype == ANSTYPE_OK) {
+        switch (opcode) {
+            case OPCODE_LIST: {
+                uint64_t n = read_uint64(rep_fd);
+                if(n > 0xFFFFFFFFu) {
+                    rep->anstype = ANSTYPE_ER;
+                    rep->err_data.errcode = 0xFFFF;
+                    free_reply(rep);
+                    return NULL;
+                }
+                rep->ok_data.nb_tasks = (uint32_t)n;
+                rep->ok_data.tasks = malloc(n * sizeof(task));
+                if(rep->ok_data.tasks == NULL) {
+                    perror("malloc");
+                    rep->anstype = ANSTYPE_ER;
+                    rep->err_data.errcode = 0xFFFF;
+                    free_reply(rep);
+                    return NULL;
+                }
+                for(uint64_t i = 0; i < n; i++) {
+                    rep->ok_data.tasks[i].id = read_uint64(rep_fd);
+                    rep->ok_data.tasks[i].timing = malloc(sizeof(timing));
+                    if(rep->ok_data.tasks[i].timing == NULL) {
+                        perror("malloc");
+                        rep->anstype = ANSTYPE_ER;
+                        rep->err_data.errcode = 0xFFFF;
+                        free_reply(rep);
+                        return NULL;
+                    }
+                    if(read_timing(rep_fd, rep->ok_data.tasks[i].timing) < 0) {
+                        fprintf(stderr, "read_timing fail\n");
+                        rep->anstype = ANSTYPE_ER;
+                        rep->err_data.errcode = 0xFFFF;
+                        free_reply(rep);
+                        return NULL;
+                    }
+                    rep->ok_data.tasks[i].cmd = malloc(sizeof(command));
+                    if(rep->ok_data.tasks[i].cmd == NULL) {
+                        perror("malloc");
+                        rep->anstype = ANSTYPE_ER;
+                        rep->err_data.errcode = 0xFFFF;
+                        free_reply(rep);
+                        return NULL;
+                    }
+                    if (deserialize_command(rep_fd, rep->ok_data.tasks[i].cmd) < 0) {
+                        fprintf(stderr, "deserialize_command fail\n");
+                        rep->anstype = ANSTYPE_ER;
+                        rep->err_data.errcode = 0xFFFF;
+                        free_reply(rep);
+                        return NULL;
+                    }
+                }
+                break;
+            } 
+            case OPCODE_TIMES: { 
+                rep->ok_data.nb_runs = read_uint32(rep_fd);
+                uint32_t n = rep->ok_data.nb_runs;
+                rep->ok_data.runs = malloc(n * sizeof(task_run_wrapper));
+                if(rep->ok_data.runs == NULL) {
+                    perror("malloc");
+                    rep->anstype = ANSTYPE_ER;
+                    rep->err_data.errcode = 0xFFFF;
+                    free_reply(rep);
+                    return NULL;
+                }
+                for(uint32_t i = 0; i < n; i++) {
+                    rep->ok_data.runs[i].time = read_uint64(rep_fd);
+                    rep->ok_data.runs[i].exitcode = read_uint16(rep_fd);
+                }
+                break;
+            }
+            case OPCODE_STDOUT:
+            case OPCODE_STDERR: {
+                uint32_t length = read_uint32(rep_fd);
+                rep->ok_data.output.length = length;
+                rep->ok_data.output.data = NULL;
+                if(length > 0) {
+                    rep->ok_data.output.data = malloc(length);
+                    if(rep->ok_data.output.data == NULL) {
+                        perror("malloc");
+                        rep->anstype = ANSTYPE_ER;
+                        rep->err_data.errcode = 0xFFFF;
+                        free_reply(rep);
+                        return NULL;
+                    }
+                    uint32_t got = 0;
+                    while(got < length) {
+                        ssize_t r = read(rep_fd, rep->ok_data.output.data + got, length - got);
+                        if(r <= 0) {
+                            if(r < 0) {
+                                perror("read");
+                            }
+                            break;
+                        }
+                        got += (uint32_t)r;
+                    }
+                    rep->ok_data.output.length = got;
+                }
+                break;
+            }
+            default : 
+                fprintf(stderr, "Opcode non géré\n");
+                break;
+        }
+    }
+    return rep;
+}
+
 int main(int argc, char *argv[]) {
     const char *pipes_dir = NULL;
     int opt;
     int mode = 0; // 1=list, 2=times, 3=stdout, 4=stderr
+    uint16_t opcode = 0;
     uint64_t taskid = 0;
 
     while ((opt = getopt(argc, argv, "p:lx:o:e:")) != -1) {
@@ -313,30 +473,50 @@ int main(int argc, char *argv[]) {
                 pipes_dir = optarg;
                 break;
             case 'l':
-                if (mode != 0) usage(argv[0]);
+                if (mode != 0 || opcode != 0) {
+                    usage(argv[0]);
+                    return -1;
+                }
                 mode = 1;
+                opcode = OPCODE_LIST;
                 break;
             case 'x':
-                if (mode != 0) usage(argv[0]);
+                if (mode != 0 || opcode != 0) {
+                    usage(argv[0]);
+                    return -1;
+                }
                 mode = 2;
                 taskid = strtoull(optarg, NULL, 10);
+                opcode = OPCODE_TIMES;
                 break;
             case 'o':
-                if (mode != 0) usage(argv[0]);
+                if (mode != 0 || opcode != 0) {
+                    usage(argv[0]);
+                    return -1;
+                }
                 mode = 3;
                 taskid = strtoull(optarg, NULL, 10);
+                opcode = OPCODE_STDOUT;
                 break;
             case 'e':
-                if (mode != 0) usage(argv[0]);
+                if (mode != 0 || opcode != 0) {
+                    usage(argv[0]);
+                    return -1;
+                }
                 mode = 4;
                 taskid = strtoull(optarg, NULL, 10);
+                opcode = OPCODE_STDERR;
                 break;
             default:
                 usage(argv[0]);
+                return -1;
         }
     }
 
-    if (mode == 0) usage(argv[0]);
+    if (mode == 0 || opcode == 0) {
+        usage(argv[0]);
+        return -1;
+    }
 
     char default_pipes_dir[PATH_MAX];
     if (!pipes_dir) {
@@ -345,39 +525,37 @@ int main(int argc, char *argv[]) {
         snprintf(default_pipes_dir, sizeof(default_pipes_dir),
                  "/tmp/%s/erraid/pipes", user);
         pipes_dir = default_pipes_dir;
+    } 
+
+    int req_fd;
+    int rep_fd;
+
+    if(open_pipes(pipes_dir, &req_fd, &rep_fd) < 0) {
+        perror("open pipes");
+        return -1;
     }
 
-    uint16_t opcode = 0;
-    switch (mode) {
-        case 1: opcode = OPCODE_LIST;   break;
-        case 2: opcode = OPCODE_TIMES;  break;
-        case 3: opcode = OPCODE_STDOUT; break;
-        case 4: opcode = OPCODE_STDERR; break;
-        default: usage(argv[0]);
+    if(send_request(opcode, req_fd, taskid) < 0) {
+        fprintf(stderr, "send_request fail\n");
+        close(req_fd);
+        close(rep_fd);
+        return -1;
     }
 
-    (void)pipes_dir; // tu l'utiliseras pour ouvrir request/reply pipes
-    (void)taskid;    // tu l'utiliseras dans la requête
-
-    /* ==========================================================
-       ICI : tu fais la partie communication (pipes)
-       - construire la requête selon opcode (+ taskid si besoin)
-       - lire la réponse et construire reply *rep
-       - puis:
-            print_reply(opcode, rep);
-            free_reply(rep); // rep doit être malloc() !
-       ========================================================== */
-
-    /* Pour l’instant, placeholder (à remplacer par ton vrai code) */
-    reply *rep = calloc(1, sizeof(reply));
-    if (!rep) return 1;
-
-    /* Exemple minimal: rep vide => ça imprimera rien/OK selon opcode.
-       Remplace par ton remplissage réel. */
-    rep->anstype = ANSTYPE_OK;
+    reply *rep = read_reply(opcode, rep_fd);
+    if(rep == NULL) {
+        fprintf(stderr, "read_reply fail\n");
+        close(req_fd);
+        close(rep_fd);
+        return -1;
+    }
 
     print_reply(opcode, rep);
+    
     free_reply(rep);
+
+    close(req_fd);
+    close(rep_fd);
 
     return 0;
 }

@@ -18,6 +18,9 @@
 
 #include <stdint.h>
 
+static int read_full(int fd, void *buf, size_t n);
+static int write_full(int fd, const void *buf, size_t n);
+
 uint64_t read_uint64(int fd);
 uint32_t read_uint32(int fd);
 uint16_t read_uint16(int fd);

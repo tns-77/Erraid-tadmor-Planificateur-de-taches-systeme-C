@@ -248,6 +248,50 @@ void print_command_tree(const command *cmd) {
     print_command(cmd, 0);
 }
 
+int deserialize_command(int fd, command *cmd) {
+    if (!cmd) {
+        return -1;
+    }
+
+    memset(cmd, 0, sizeof(*cmd));
+
+    uint16_t t = read_uint16(fd);
+    if (t != TYPE_SIMPLE && t != TYPE_SEQUENCE && t != TYPE_PIPELINE && t != TYPE_IF) {
+        return -1;
+    }
+    cmd->type = t;
+
+    if (cmd->type == TYPE_SIMPLE) {
+        if (deserialize_arguments(fd, &cmd->args) < 0) {
+            return -1;
+        }
+        return 0;
+    }
+
+    cmd->nb_cmds = read_uint32(fd);
+    if (cmd->nb_cmds == 0) {
+        cmd->cmds = NULL;
+        return 0;
+    }
+
+    cmd->cmds = calloc(cmd->nb_cmds, sizeof(command));
+    if (!cmd->cmds) {
+        return -1;
+    }
+
+    for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+        if (deserialize_command(fd, &cmd->cmds[i]) < 0) {
+            for (uint32_t j = 0; j < i; j++) {
+                command_free_rec(&cmd->cmds[j]);
+            }
+            free(cmd->cmds);
+            cmd->cmds = NULL;
+            cmd->nb_cmds = 0;
+            return -1;
+        }
+    }
+    return 0;
+}
 
 int serialize_command(int fd, const command *cmd) {
     if (!cmd) return -1;
