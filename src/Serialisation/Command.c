@@ -249,32 +249,26 @@ void print_command_tree(const command *cmd) {
 }
 
 int deserialize_command(int fd, command *cmd) {
-    if (!cmd) return -1;
+    if (!cmd) {
+        return -1;
+    }
 
     memset(cmd, 0, sizeof(*cmd));
 
-    uint16_t be_type;
-    if (read(fd, &be_type, sizeof(be_type)) != sizeof(be_type)) {
+    uint16_t t = read_uint16(fd);
+    if (t != TYPE_SIMPLE && t != TYPE_SEQUENCE && t != TYPE_PIPELINE && t != TYPE_IF) {
         return -1;
     }
-    cmd->type = be16toh(be_type);
+    cmd->type = t;
 
     if (cmd->type == TYPE_SIMPLE) {
-        cmd->nb_cmds = 0;
-        cmd->cmds = NULL;
-
         if (deserialize_arguments(fd, &cmd->args) < 0) {
             return -1;
         }
         return 0;
     }
 
-    uint32_t be_n;
-    if (read(fd, &be_n, sizeof(be_n)) != sizeof(be_n)) {
-        return -1;
-    }
-    cmd->nb_cmds = be32toh(be_n);
-
+    cmd->nb_cmds = read_uint32(fd);
     if (cmd->nb_cmds == 0) {
         cmd->cmds = NULL;
         return 0;
@@ -292,9 +286,9 @@ int deserialize_command(int fd, command *cmd) {
             }
             free(cmd->cmds);
             cmd->cmds = NULL;
+            cmd->nb_cmds = 0;
             return -1;
         }
     }
-
     return 0;
 }
