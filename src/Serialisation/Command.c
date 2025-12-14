@@ -262,7 +262,7 @@ int deserialize_command(int fd, command *cmd) {
     cmd->type = t;
 
     if (cmd->type == TYPE_SIMPLE) {
-        if (deserialize_arguments(fd, &cmd->args) < 0) {
+        if (make_arguments_fd(fd, &cmd->args) < 0) {
             return -1;
         }
         return 0;

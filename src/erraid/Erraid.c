@@ -45,7 +45,7 @@
 #include <sys/select.h>  // pour select(), fd_set, FD_ZERO, FD_SET
 #include <sys/time.h>    
 
-
+static void handle_request(int req_fd, int rep_fd, erraid *e);
 
 erraid *erraid_create() {
     erraid *e = calloc(1, sizeof(erraid));
@@ -277,7 +277,6 @@ int erraid_run(erraid *e, const char *tasks_root) {
      /* --- Fin ouverture des pipes  ---*/     
     
 
-
     while (1) {
 
         /* --- Gestion des requêtes via select() --- */
@@ -485,13 +484,13 @@ void handle_request(int req_fd, int rep_fd, erraid *e ) {
                 write_uint64(rep_fd, t->id);
             
                 // TIMING
-                if (serialize_timing(rep_fd, &t->timing) < 0) {
+                if (write_timing(rep_fd, t->timing) < 0) {
                     fprintf(stderr, "[ERREUR] serialize_timing\n");
                     return;
                 }
             
                 // COMMAND
-                if (serialize_command(rep_fd, &t->cmd) < 0) {
+                if (serialize_command(rep_fd, t->cmd) < 0) {
                     fprintf(stderr, "[ERREUR] serialize_command\n");
                     return;
                 }

@@ -21,7 +21,7 @@
 #include <string.h>
 #include <errno.h>
 
-static int read_full(int fd, void *buf, size_t n) {
+int read_full(int fd, void *buf, size_t n) {
     size_t off = 0;
     while (off < n) {
         ssize_t r = read(fd, (char*)buf + off, n - off);
@@ -37,7 +37,7 @@ static int read_full(int fd, void *buf, size_t n) {
     return 0;
 }
 
-static int write_full(int fd, const void *buf, size_t n) {
+int write_full(int fd, const void *buf, size_t n) {
     size_t off = 0;
     while (off < n) {
         ssize_t w = write(fd, (const char*)buf + off, n - off);

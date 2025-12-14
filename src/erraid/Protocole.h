@@ -2,6 +2,8 @@
 #define PROTOCOLE_H
 
 #include <stdint.h>
+#include <stdlib.h>
+#include "Task.h"
 #include "../Serialisation/Command.h" // pour la commande de la tâche
 #include "../Serialisation/Timing.h"  // pour le timing
 #include "../Serialisation/String.h"  // pour le contenu stdout/stderr

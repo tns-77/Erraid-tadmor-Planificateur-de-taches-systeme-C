@@ -156,7 +156,7 @@ int serialize_arguments(int fd, const arguments *args) {
         return -1;
 
     for (uint32_t i = 0; i < args->argc; i++) {
-        if (serialize_string(fd, &args->argv[i]) < 0)
+        if (serialize_string(fd, args->argv[i]) < 0)
             return -1;
     }
 

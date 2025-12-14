@@ -2,7 +2,7 @@
 #define STRING_H
 
 #include <stdint.h>
-
+#include <stdlib.h>
 
  typedef struct {
     uint32_t length; 
