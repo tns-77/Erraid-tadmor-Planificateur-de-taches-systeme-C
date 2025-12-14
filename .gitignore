@@ -5,16 +5,55 @@ Tests/test_erraid/test_erraid
 .DS_Store
 .sy5-2025-2026-projet-erraid-autotests.nosync
 
-# Ignorer les exécutables générés
-erraid
-tadmor
-Tests/test_*/test_*
-
-# Objets et temporaires
+# --- Fichiers d'exécutables ---
 *.o
-*~
+*.out
+*.exe
+*.a
+*.so
+*.dll
+
+# Exécutables générés par les tests
+Tests/test_string/test_string
+Tests/test_arguments/test_arguments
+Tests/test_erraid/test_erraid
+Tests/test_protocole/test_protocole
+
+# --- Dossiers de build ---
+/build/
+/bin/
+/obj/
+
+# --- Fichiers temporaires ---
+*.log
 *.tmp
-*.log   
-tmp-*
-*.bak
 *.swp
+*.swo
+
+# --- macOS ---
+.DS_Store
+*.nosync
+
+# Fichier spécifique repéré dans ton projet
+.sy5-2025-2026-projet-erraid-autotests.nosync
+
+# --- CMake (si jamais tu l’utilises un jour) ---
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# --- VSCode / JetBrains ---
+.vscode/
+.idea/
+
+# --- Autres fichiers que tu peux générer ---
+*.gcno
+*.gcda
+*.gcov
+
+# --- Archives ---
+*.zip
+*.tar
+*.tar.gz
+*.tgz

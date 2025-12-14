@@ -292,3 +292,31 @@ int deserialize_command(int fd, command *cmd) {
     }
     return 0;
 }
+
+int serialize_command(int fd, const command *cmd) {
+    if (!cmd) return -1;
+
+    uint16_t be_type = htobe16(cmd->type);
+
+    // TYPE
+    if (write(fd, &be_type, 2) != 2)
+        return -1;
+
+    // Commande simple
+    if (cmd->type == TYPE_SIMPLE) {
+        return serialize_arguments(fd, &cmd->args);
+    }
+
+    // Composite
+    uint32_t be_n = htobe32(cmd->nb_cmds);
+
+    if (write(fd, &be_n, 4) != 4)
+        return -1;
+
+    for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+        if (serialize_command(fd, &cmd->cmds[i]) < 0)
+            return -1;
+    }
+
+    return 0;
+}
