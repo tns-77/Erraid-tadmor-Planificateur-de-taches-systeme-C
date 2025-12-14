@@ -247,3 +247,54 @@ void print_command(const command *cmd, int level) {
 void print_command_tree(const command *cmd) {
     print_command(cmd, 0);
 }
+
+int deserialize_command(int fd, command *cmd) {
+    if (!cmd) return -1;
+
+    memset(cmd, 0, sizeof(*cmd));
+
+    uint16_t be_type;
+    if (read(fd, &be_type, sizeof(be_type)) != sizeof(be_type)) {
+        return -1;
+    }
+    cmd->type = be16toh(be_type);
+
+    if (cmd->type == TYPE_SIMPLE) {
+        cmd->nb_cmds = 0;
+        cmd->cmds = NULL;
+
+        if (deserialize_arguments(fd, &cmd->args) < 0) {
+            return -1;
+        }
+        return 0;
+    }
+
+    uint32_t be_n;
+    if (read(fd, &be_n, sizeof(be_n)) != sizeof(be_n)) {
+        return -1;
+    }
+    cmd->nb_cmds = be32toh(be_n);
+
+    if (cmd->nb_cmds == 0) {
+        cmd->cmds = NULL;
+        return 0;
+    }
+
+    cmd->cmds = calloc(cmd->nb_cmds, sizeof(command));
+    if (!cmd->cmds) {
+        return -1;
+    }
+
+    for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+        if (deserialize_command(fd, &cmd->cmds[i]) < 0) {
+            for (uint32_t j = 0; j < i; j++) {
+                command_free_rec(&cmd->cmds[j]);
+            }
+            free(cmd->cmds);
+            cmd->cmds = NULL;
+            return -1;
+        }
+    }
+
+    return 0;
+}
