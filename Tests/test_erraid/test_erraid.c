@@ -32,7 +32,7 @@ static void test_load_single_task(const char *tasks_root, const char *id_str) {
     char path[PATH_MAX];
     snprintf(path, sizeof(path), "%s/%s", tasks_root, id_str);
 
-    uint32_t id = (uint32_t)strtoul(id_str, NULL, 10);
+    uint64_t id = (uint64_t)strtoul(id_str, NULL, 10);
 
     task *t = load_single_task(path, id);
     assert(t != NULL);

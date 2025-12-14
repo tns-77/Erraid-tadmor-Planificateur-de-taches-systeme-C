@@ -37,6 +37,13 @@ int make_arguments_fd(int fd, arguments *a);
 int make_arguments_path(const char *path, arguments *a);
 
 /**
+ * Sérialise des arguments selon le protocole :
+ *   ARGC <uint32 BE>
+ *   ARGV[i] <string>
+ */
+int serialize_arguments(int fd, const arguments *args);
+
+/**
  * Libération de la mémoire associée à une structure arguments.
  *
  * Libère le tableau argv et remet argc à 0.
