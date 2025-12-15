@@ -168,7 +168,7 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
     switch (cmd->type) {
         case TYPE_SEQUENCE: {
             int last_ret = 0;
-            for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+            for (uint64_t i = 0; i < cmd->nb_cmds; i++) {
                 last_ret = run_complex_with_fds(&cmd->cmds[i], fd_out, fd_err);
             }
             return last_ret;

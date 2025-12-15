@@ -30,6 +30,14 @@ void print_command_tree(const command *cmd);
 command *command_load_from_directory(const char *dir);
 
 /*Affiche récursivement une commande dans le terminal avec indentation.*/
-void print_command_tree(const command *cmd);    
+void print_command_tree(const command *cmd);
+
+int deserialize_command(int fd, command *cmd);
+/**
+ * Sérialise une structure command.
+ * Fonction récursive pour gérer SQ, PL et IF.
+ * Retourne 0 en cas de succès, -1 en cas d'erreur.
+ */
+int serialize_command(int fd, const command *cmd) ;
 
 #endif

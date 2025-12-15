@@ -247,3 +247,76 @@ void print_command(const command *cmd, int level) {
 void print_command_tree(const command *cmd) {
     print_command(cmd, 0);
 }
+
+int deserialize_command(int fd, command *cmd) {
+    if (!cmd) {
+        return -1;
+    }
+
+    memset(cmd, 0, sizeof(*cmd));
+
+    uint16_t t = read_uint16(fd);
+    if (t != TYPE_SIMPLE && t != TYPE_SEQUENCE && t != TYPE_PIPELINE && t != TYPE_IF) {
+        return -1;
+    }
+    cmd->type = t;
+
+    if (cmd->type == TYPE_SIMPLE) {
+        if (make_arguments_fd(fd, &cmd->args) < 0) {
+            return -1;
+        }
+        return 0;
+    }
+
+    cmd->nb_cmds = read_uint32(fd);
+    if (cmd->nb_cmds == 0) {
+        cmd->cmds = NULL;
+        return 0;
+    }
+
+    cmd->cmds = calloc(cmd->nb_cmds, sizeof(command));
+    if (!cmd->cmds) {
+        return -1;
+    }
+
+    for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+        if (deserialize_command(fd, &cmd->cmds[i]) < 0) {
+            for (uint32_t j = 0; j < i; j++) {
+                command_free_rec(&cmd->cmds[j]);
+            }
+            free(cmd->cmds);
+            cmd->cmds = NULL;
+            cmd->nb_cmds = 0;
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int serialize_command(int fd, const command *cmd) {
+    if (!cmd) return -1;
+
+    uint16_t be_type = htobe16(cmd->type);
+
+    // TYPE
+    if (write(fd, &be_type, 2) != 2)
+        return -1;
+
+    // Commande simple
+    if (cmd->type == TYPE_SIMPLE) {
+        return serialize_arguments(fd, &cmd->args);
+    }
+
+    // Composite
+    uint32_t be_n = htobe32(cmd->nb_cmds);
+
+    if (write(fd, &be_n, 4) != 4)
+        return -1;
+
+    for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+        if (serialize_command(fd, &cmd->cmds[i]) < 0)
+            return -1;
+    }
+
+    return 0;
+}

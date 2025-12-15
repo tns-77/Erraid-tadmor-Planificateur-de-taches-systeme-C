@@ -17,6 +17,10 @@
 #define INTEGERS_H
 
 #include <stdint.h>
+#include <stddef.h>
+
+int read_full(int fd, void *buf, size_t n);
+int write_full(int fd, const void *buf, size_t n);
 
 uint64_t read_uint64(int fd);
 uint32_t read_uint32(int fd);

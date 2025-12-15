@@ -1,5 +1,8 @@
-#include <stdint.h>
+#ifndef STRING_H
+#define STRING_H
 
+#include <stdint.h>
+#include <stdlib.h>
 
  typedef struct {
     uint32_t length; 
@@ -15,5 +18,5 @@ uint32_t getlength(String *s);
 
 uint8_t* getdata(String s);
 
-
+#endif
 

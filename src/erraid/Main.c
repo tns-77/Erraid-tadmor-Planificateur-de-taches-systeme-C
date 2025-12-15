@@ -5,12 +5,17 @@
 #include "Erraid.h"
 
 int main(int argc, char *argv[]) {
-    if (argc < 2) {
+
+    /*if (argc < 2) {
         fprintf(stderr,
             "Usage: %s <repertoire tasks/>  OU  %s -r <racine>\n", argv[0], argv[0]);
         return EXIT_FAILURE;
+
     }
-    const char *tasks_root = NULL;
+       const char *tasks_root = NULL;*/
+ 
+
+    const char *tasks_root = "tasks";
     char tasks_path[PATH_MAX];
     if (argc == 2) {
         tasks_root = argv[1];
@@ -28,4 +33,6 @@ int main(int argc, char *argv[]) {
     int ret = erraid_run(e, tasks_root);
     erraid_free(e);
     return (ret == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+
+    
 }
