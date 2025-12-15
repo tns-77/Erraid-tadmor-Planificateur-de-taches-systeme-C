@@ -524,12 +524,12 @@ int main(int argc, char *argv[]) {
 
     char default_pipes_dir[PATH_MAX];
     if (!pipes_dir) {
-        const char *user = getenv("USER");
-        if (!user) user = "unknown";
+        /*const char *user = getenv("USER");
+        if (!user) user = "unknown";*/
         snprintf(default_pipes_dir, sizeof(default_pipes_dir),
-                 "/tmp/%s/erraid/pipes", user);
+                 "erraid/pipes");
         pipes_dir = default_pipes_dir;
-    } 
+    }
 
     int req_fd;
     int rep_fd;
@@ -546,20 +546,24 @@ int main(int argc, char *argv[]) {
         return -1;
     }
 
+    int exit_code = 0;
+
     reply *rep = read_reply(opcode, rep_fd);
     if(rep == NULL) {
         fprintf(stderr, "read_reply fail\n");
         close(req_fd);
         close(rep_fd);
-        return -1;
+        return 1;
     }
 
     print_reply(opcode, rep);
+
+    if (rep->anstype == ANSTYPE_ER) exit_code = 1;
     
     free_reply(rep);
 
     close(req_fd);
     close(rep_fd);
 
-    return 0;
+    return exit_code;
 }
