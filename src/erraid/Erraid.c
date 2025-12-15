@@ -244,6 +244,8 @@ int erraid_run(erraid *e, const char *tasks_root) {
         return -1;
     }
 
+
+
     /* --- Création des pipes --- */
 
     const char *pipes_dir = "pipes"; // sous-dossier pipes
@@ -274,10 +276,10 @@ int erraid_run(erraid *e, const char *tasks_root) {
      /* --- Fin création des pipes --- */ 
 
      /* --- Ouverture des pipes --- */
-    int req_fd = open(request_pipe, O_RDONLY | O_NONBLOCK);
+    int req_fd = open(request_pipe, O_RDWR | O_NONBLOCK);
     if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
 
-    int rep_fd = open(reply_pipe, O_WRONLY);
+    int rep_fd = open(reply_pipe, O_RDWR | O_NONBLOCK);
     if (rep_fd < 0) { perror("ouverture reply_pipe"); exit(1); }
 
      /* --- Fin ouverture des pipes  ---*/     
@@ -285,25 +287,10 @@ int erraid_run(erraid *e, const char *tasks_root) {
 
     while (1) {
 
-        /* --- Gestion des requêtes via select() --- */
+        /* --- Gestion des requêtes --- */
+        handle_request(req_fd, rep_fd, e);
 
-        fd_set readfds;
-        FD_ZERO(&readfds);
-        FD_SET(req_fd, &readfds);
 
-        int nfds = req_fd + 1;
-
-         /* timeout NULL → select attend indéfiniment une requête */
-        int ready = select(nfds, &readfds, NULL, NULL, NULL);
-
-        if (ready < 0) {
-            perror("select");
-        }
-
-         /* Si une requête est présente */
-        if (FD_ISSET(req_fd, &readfds)) {
-            handle_request(req_fd,rep_fd,e); 
-        }
         
         /* --- Fin gestion des requêtes --- */
         time_t now_t = time(NULL);
@@ -373,6 +360,8 @@ int erraid_run(erraid *e, const char *tasks_root) {
         if (to_sleep <= 0) to_sleep = 1;
         sleep(to_sleep);
     }
+    close(req_fd);
+    close(rep_fd);
 
     return 0;
 }
@@ -463,15 +452,30 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
  */
  
 void handle_request(int req_fd, int rep_fd, erraid *e ) {
-        request req;
-        req.opcode = read_uint16(req_fd);
-        req.taskid = 0; 
-        if (req.opcode == OPCODE_TIMES || req.opcode == OPCODE_STDOUT || req.opcode == OPCODE_STDERR) {
-        // Ces requêtes ont un taskid, donc je récup l'identifiant  pour chercher le bon task 
-            req.taskid = read_uint64(req_fd);
-        }
-        // JE NE CONSTRUIT PAS LA REPLY , C'EST JUSTE POUR LES READ/WRITE DANS LES BON FORMATS , 
-        //JE ME CASSE PAS LA TÊTE AVEC LES POINTEURS DANS TASK  
+    uint16_t opcode;
+    ssize_t r = read(req_fd, &opcode, sizeof(opcode));
+
+    if (r < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+            return; // pas de requête
+        perror("read opcode");
+        return;
+    }
+
+    if (r != sizeof(opcode)) {
+        return; // lecture partielle → on ignore
+    }
+
+    request req;
+    req.opcode = be16toh(opcode);
+    req.taskid = 0;
+
+    if (req.opcode == OPCODE_TIMES ||
+        req.opcode == OPCODE_STDOUT ||
+        req.opcode == OPCODE_STDERR) {
+
+        req.taskid = read_uint64(req_fd);
+    }  
         switch(req.opcode) {
 
         case OPCODE_LIST:
