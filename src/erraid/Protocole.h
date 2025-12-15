@@ -35,6 +35,7 @@
 #define ERRCODE_NF 0x4E46 // 'NF' : tâche non trouvée
 #define ERRCODE_NR 0x4E52 // 'NR' : tâche non encore exécutée
 
+
 /* Structure représentant une requête du client */
 typedef struct {
     uint16_t opcode;   // OPCODE_LIST / OPCODE_TIMES / OPCODE_STDOUT / OPCODE_STDERR pour le 2ème Jalon 
@@ -59,7 +60,7 @@ typedef struct {
         /* Si anstype == OK */
         struct {
             uint32_t nb_tasks;       // nombre de tâches pour LIST
-            task  *tasks;                // tableau de tâches
+            task *tasks;                // tableau de tâches
             uint32_t nb_runs;        // nombre de runs pour TIMES_EXITCODES
             task_run_wrapper *runs;  // tableau des runs
             String output;            // contenu stdout ou stderr pour SO/SE

@@ -247,8 +247,14 @@ int erraid_run(erraid *e, const char *tasks_root) {
     /* --- Création des pipes --- */
 
     const char *pipes_dir = "pipes"; // sous-dossier pipes
+    if (mkdir(pipes_dir, 0777) < 0 && errno != EEXIST) {
+        perror("mkdir pipes");
+        return -1;
+    }
+
     char request_pipe[PATH_MAX];
     char reply_pipe[PATH_MAX];
+
 
     snprintf(request_pipe, sizeof(request_pipe), "%s/%s", pipes_dir, "erraid-request-pipe");
     snprintf(reply_pipe, sizeof(reply_pipe), "%s/%s", pipes_dir, "erraid-reply-pipe");
