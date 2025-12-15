@@ -244,6 +244,8 @@ int erraid_run(erraid *e, const char *tasks_root) {
         return -1;
     }
 
+
+
     /* --- Création des pipes --- */
 
     const char *pipes_dir = "pipes"; // sous-dossier pipes
@@ -279,86 +281,90 @@ int erraid_run(erraid *e, const char *tasks_root) {
 
      /* --- Fin ouverture des pipes  ---*/     
     
+    time_t next_tick = (time(NULL) / 60 + 1) * 60;
 
     while (1) {
-        int rep_fd = open(reply_pipe, O_RDWR | O_NONBLOCK);
-        if (rep_fd < 0) { perror("ouverture reply_pipe"); continue; }
+        time_t now_t = time(NULL);
+        int timeout = (int)(next_tick - now_t);
+        if (timeout < 0) timeout = 0;
 
-        /* --- Gestion des requêtes --- */
-        handle_request(req_fd, rep_fd, e);
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(req_fd, &rfds);
 
-        close(rep_fd);
+        struct timeval tv = { .tv_sec = timeout, .tv_usec = 0 };
+        int r = select(req_fd + 1, &rfds, NULL, NULL, &tv);
+
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            perror("select");
+        }
+
+        if (r > 0 && FD_ISSET(req_fd, &rfds)) {
+            int rep_fd = open(reply_pipe, O_WRONLY | O_NONBLOCK);
+            if (rep_fd >= 0) {
+                handle_request(req_fd, rep_fd, e);
+                close(rep_fd);
+            } else if (errno != ENXIO) {
+                perror("open reply_pipe");
+            }
+        }
         
         /* --- Fin gestion des requêtes --- */
-        time_t now_t = time(NULL);
-        if (now_t == (time_t)-1) {
-            perror("erraid_run: time");
-            sleep(60);
-            continue;
-        }
-
-        struct tm now;
-        if (!localtime_r(&now_t, &now)) {
-            perror("erraid_run: localtime_r");
-            sleep(60);
-            continue;
-        }
-
-        if (now.tm_sec != 0) {
-            sleep(60 - now.tm_sec);
-            now_t = time(NULL);
-            localtime_r(&now_t, &now);
-        }
-
-        for (size_t i = 0; i < e->count; i++) {
-            task *t = e->tasks[i];
-            if (!t || !t->timing || !t->cmd)
-                continue;  // tâche incomplète
-
-            if (!timing_matches_now(t->timing, &now))
-                continue;  // pas pour cette minute
-
-            char stdout_path[PATH_MAX];
-            char stderr_path[PATH_MAX];
-
-            snprintf(stdout_path, sizeof(stdout_path),
-                     "%s/%lu/stdout", tasks_root, t->id);
-            snprintf(stderr_path, sizeof(stderr_path),
-                     "%s/%lu/stderr", tasks_root, t->id);
-
-            int ret = 0;
-            int pidq = fork() ; 
-            if (pidq == 0) {
-                if (t->cmd->type == TYPE_SIMPLE) {
-                    ret = run_command_if_simple(t->cmd,
-                                                stdout_path,
-                                                stderr_path);
-                } else {
-                    ret = run_command_if_complexe(t->cmd,
-                                                stdout_path,
-                                                stderr_path);
-                }
-
-                /* Mise à jour du fichier times-exitcodes (format binaire) */
-                if (append_time_exitcode(tasks_root, t, now_t, ret) != 0) {
-                    fprintf(stderr,
-                            "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %lu\n",
-                            t->id);
-                }
-                exit(0);
-            }
-        (void)ret; // pour l’instant on évite un warning
-
-            
-        }
         now_t = time(NULL);
-        localtime_r(&now_t, &now);
-        int to_sleep = 60 - now.tm_sec;
-        if (to_sleep <= 0) to_sleep = 1;
-        sleep(to_sleep);
+        if (now_t >= next_tick) {
+            struct tm now;
+            if (localtime_r(&next_tick, &now) == NULL) {
+                perror("localtime_r");
+                next_tick += 60;
+                continue;
+            }
+
+            // ici tu fais ton "si timing_matches_now" etc.
+            // MAIS idéalement : vérifier tm_sec proche de 0 (optionnel)
+            for (size_t i = 0; i < e->count; i++) {
+                task *t = e->tasks[i];
+                if (!t || !t->timing || !t->cmd)
+                    continue;  // tâche incomplète
+
+                if (!timing_matches_now(t->timing, &now))
+                    continue;  // pas pour cette minute
+
+                char stdout_path[PATH_MAX];
+                char stderr_path[PATH_MAX];
+
+                snprintf(stdout_path, sizeof(stdout_path),
+                        "%s/%lu/stdout", tasks_root, t->id);
+                snprintf(stderr_path, sizeof(stderr_path),
+                        "%s/%lu/stderr", tasks_root, t->id);
+
+                int ret = 0;
+                int pidq = fork() ; 
+                if (pidq == 0) {
+                    if (t->cmd->type == TYPE_SIMPLE) {
+                        ret = run_command_if_simple(t->cmd,
+                                                    stdout_path,
+                                                    stderr_path);
+                    } else {
+                        ret = run_command_if_complexe(t->cmd,
+                                                    stdout_path,
+                                                    stderr_path);
+                    }
+
+                    /* Mise à jour du fichier times-exitcodes (format binaire) */
+                    if (append_time_exitcode(tasks_root, t, next_tick, ret) != 0) {
+                        fprintf(stderr,
+                                "erraid_run: échec d'écriture dans times-exitcodes pour la tâche %lu\n",
+                                t->id);
+                    }
+                    _exit(0);
+                }
+            (void)ret; // pour l’instant on évite un warning
+            }
+            next_tick += 60;
+        }
     }
     close(req_fd);
-
     return 0;
 }
 
