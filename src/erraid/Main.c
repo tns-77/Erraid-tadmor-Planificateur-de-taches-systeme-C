@@ -33,4 +33,6 @@ int main(int argc, char *argv[]) {
     int ret = erraid_run(e, tasks_root);
     erraid_free(e);
     return (ret == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+
+    
 }

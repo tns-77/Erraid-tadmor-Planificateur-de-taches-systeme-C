@@ -359,14 +359,14 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
     } else if (rep->anstype == ANSTYPE_OK) {
         switch (opcode) {
             case OPCODE_LIST: {
-                uint64_t n = read_uint32(rep_fd);
+                uint32_t n = read_uint32(rep_fd);
                 if(n > 0xFFFFFFFFu) {
                     rep->anstype = ANSTYPE_ER;
                     rep->err_data.errcode = 0xFFFF;
                     free_reply(rep);
                     return NULL;
                 }
-                rep->ok_data.nb_tasks = (uint32_t)n;
+                rep->ok_data.nb_tasks = n;
                 rep->ok_data.tasks = malloc(n * sizeof(task));
                 if(rep->ok_data.tasks == NULL) {
                     perror("malloc");
