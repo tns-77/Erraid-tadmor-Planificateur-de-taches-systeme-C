@@ -25,7 +25,7 @@
 #define OPCODE_REMOVE  0x524D // 'RM'  : supprimer une tâche
 #define OPCODE_TERMINATE 0x4B49 // 'TM' : arrêter le démon
 
-
+#define ERRAID_DEFAULT_PIPES_DIR "/tmp/%s/erraid/pipes"
 
 /* ANSTYPES pour les réponses */
 #define ANSTYPE_OK 0x4F4B // 'OK' : succès

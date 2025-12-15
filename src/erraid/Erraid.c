@@ -279,18 +279,17 @@ int erraid_run(erraid *e, const char *tasks_root) {
     int req_fd = open(request_pipe, O_RDWR | O_NONBLOCK);
     if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
 
-    int rep_fd = open(reply_pipe, O_RDWR | O_NONBLOCK);
-    if (rep_fd < 0) { perror("ouverture reply_pipe"); exit(1); }
-
      /* --- Fin ouverture des pipes  ---*/     
     
 
     while (1) {
+        int rep_fd = open(reply_pipe, O_RDWR | O_NONBLOCK);
+        if (rep_fd < 0) { perror("ouverture reply_pipe"); continue; }
 
         /* --- Gestion des requêtes --- */
         handle_request(req_fd, rep_fd, e);
 
-
+        close(rep_fd);
         
         /* --- Fin gestion des requêtes --- */
         time_t now_t = time(NULL);
@@ -361,7 +360,6 @@ int erraid_run(erraid *e, const char *tasks_root) {
         sleep(to_sleep);
     }
     close(req_fd);
-    close(rep_fd);
 
     return 0;
 }
