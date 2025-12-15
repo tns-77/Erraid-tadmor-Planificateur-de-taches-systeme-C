@@ -43,71 +43,75 @@ static void print_output_string(const String *s) {
 }
 
 
+static char *ranges_from_bits(int max, int (*is_set)(int i, void *ctx), void *ctx) {
+    // buffer large : suffisant pour minutes (0-59)
+    char buf[256];
+    buf[0] = '\0';
+    int first_out = 1;
+
+    int i = 0;
+    while (i < max) {
+        if (!is_set(i, ctx)) { i++; continue; }
+
+        int start = i;
+        int end = i;
+        while (end + 1 < max && is_set(end + 1, ctx)) end++;
+
+        char tmp[32];
+        if (start == end) {
+            snprintf(tmp, sizeof(tmp), "%s%d", first_out ? "" : ",", start);
+        } else {
+            snprintf(tmp, sizeof(tmp), "%s%d-%d", first_out ? "" : ",", start, end);
+        }
+        strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
+        first_out = 0;
+
+        i = end + 1;
+    }
+
+    if (buf[0] == '\0') return strdup("-"); // aucun bit
+    return strdup(buf);
+}
+
+/* --- minutes (0..59) --- */
+static int is_set_60(int i, void *ctx) {
+    uint64_t bits = *(uint64_t *)ctx;
+    return ((bits >> i) & 1ULL) != 0;
+}
 static char *bitset_to_list_60(uint64_t bits) {
     uint64_t mask = (1ULL << 60) - 1;
     bits &= mask;
-
-    if (bits == 0)    return strdup("-");
+    if (bits == 0) return strdup("-");
     if (bits == mask) return strdup("*");
-
-    char buf[256];
-    buf[0] = '\0';
-    int first = 1;
-
-    for (int i = 0; i < 60; i++) {
-        if ((bits >> i) & 1ULL) {
-            char tmp[8];
-            snprintf(tmp, sizeof(tmp), "%s%d", first ? "" : ",", i);
-            strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
-            first = 0;
-        }
-    }
-    return strdup(buf);
+    return ranges_from_bits(60, is_set_60, &bits);
 }
 
+/* --- hours (0..23) --- */
+static int is_set_24(int i, void *ctx) {
+    uint32_t bits = *(uint32_t *)ctx;
+    return ((bits >> i) & 1U) != 0;
+}
 static char *bitset_to_list_24(uint32_t bits) {
     uint32_t mask = (1U << 24) - 1;
     bits &= mask;
-
-    if (bits == 0)    return strdup("-");
+    if (bits == 0) return strdup("-");
     if (bits == mask) return strdup("*");
-
-    char buf[128];
-    buf[0] = '\0';
-    int first = 1;
-
-    for (int i = 0; i < 24; i++) {
-        if ((bits >> i) & 1U) {
-            char tmp[8];
-            snprintf(tmp, sizeof(tmp), "%s%d", first ? "" : ",", i);
-            strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
-            first = 0;
-        }
-    }
-    return strdup(buf);
+    return ranges_from_bits(24, is_set_24, &bits);
 }
 
+/* --- days (0..6) --- */
+static int is_set_7(int i, void *ctx) {
+    uint8_t bits = *(uint8_t *)ctx;
+    return ((bits >> i) & 1U) != 0;
+}
 static char *bitset_to_list_7(uint8_t bits) {
     uint8_t mask = 0x7F;
     bits &= mask;
-
-    if (bits == 0)    return strdup("-");
+    if (bits == 0) return strdup("-");
     if (bits == mask) return strdup("*");
-
-    char buf[64];
-    buf[0] = '\0';
-    int first = 1;
-
-    for (int i = 0; i < 7; i++) {
-        if ((bits >> i) & 1U) {
-            char tmp[8];
-            snprintf(tmp, sizeof(tmp), "%s%d", first ? "" : ",", i);
-            strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
-            first = 0;
-        }
-    }
-    return strdup(buf);
+    return ranges_from_bits(7, is_set_7, &bits);
 }
+
 
 static void timing_to_cron3(const timing *t, char **out_min, char **out_hour, char **out_day) {
     if (!t) {
