@@ -189,12 +189,13 @@ static char *sbuf_steal(sbuf *b) {
     return p;
 }
 
-static int build_cmdline_rec(const command *cmd, sbuf *b) {
+static int build_cmdline_rec(const command *cmd, sbuf *b, int is_root) {
     if (!cmd) return -1;
 
     if (cmd->type == TYPE_SIMPLE) {
         for (uint32_t i = 0; i < cmd->args.argc; i++) {
-            if (!cmd->args.argv || !cmd->args.argv[i] || !cmd->args.argv[i]->data) continue;
+            if (!cmd->args.argv || !cmd->args.argv[i] || !cmd->args.argv[i]->data)
+                continue;
             const char *arg = (const char *)cmd->args.argv[i]->data;
             if (i > 0) sbuf_append(b, " ");
             if (sbuf_append_quoted(b, arg) < 0) return -1;
@@ -203,24 +204,26 @@ static int build_cmdline_rec(const command *cmd, sbuf *b) {
     }
 
     if (cmd->type == TYPE_SEQUENCE) {
-        sbuf_append(b, "(");
+        if (!is_root) sbuf_append(b, "( ");
+
         for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-            if (i > 0) sbuf_append(b, "; ");
-            if (build_cmdline_rec(&cmd->cmds[i], b) < 0) return -1;
+            if (i > 0) sbuf_append(b, " ; ");
+            if (build_cmdline_rec(&cmd->cmds[i], b, 0) < 0) return -1;
         }
-        sbuf_append(b, ")");
+
+        if (!is_root) sbuf_append(b, " )");
         return 0;
     }
 
-    /* jalon 2: normalement pas besoin (pipeline/if plus tard) */
     sbuf_append(b, "<complex-command>");
     return 0;
 }
 
+
 static char *command_to_cmdline(const command *cmd) {
     sbuf b;
     if (sbuf_init(&b) < 0) return NULL;
-    if (build_cmdline_rec(cmd, &b) < 0) {
+    if (build_cmdline_rec(cmd, &b, 1) < 0) {
         free(b.data);
         return NULL;
     }
