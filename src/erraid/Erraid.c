@@ -244,8 +244,6 @@ int erraid_run(erraid *e, const char *tasks_root) {
         return -1;
     }
 
-
-
     /* --- Création des pipes --- */
 
     const char *pipes_dir = "pipes"; // sous-dossier pipes
