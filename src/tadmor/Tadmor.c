@@ -527,10 +527,7 @@ int main(int argc, char *argv[]) {
 
     char default_pipes_dir[PATH_MAX];
     if (!pipes_dir) {
-        /*const char *user = getenv("USER");
-        if (!user) user = "unknown";*/
-        snprintf(default_pipes_dir, sizeof(default_pipes_dir),
-                 "erraid/pipes");
+        snprintf(default_pipes_dir, sizeof(default_pipes_dir), "pipes");
         pipes_dir = default_pipes_dir;
     }
 
