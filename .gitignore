@@ -12,6 +12,8 @@ Tests/test_erraid/test_erraid
 *.a
 *.so
 *.dll
+erraid
+tadmor
 
 # Exécutables générés par les tests
 Tests/test_string/test_string
