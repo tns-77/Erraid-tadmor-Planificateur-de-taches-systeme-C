@@ -6,6 +6,13 @@
 #include <stdlib.h>
 #include <errno.h>
 
+static int exitcode_from_status(int status) {
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    return 0xFFFF; // signal, stop, etc.
+}
+
 /**
  * Exécute une commande simple (TYPE_SIMPLE) avec des descripteurs
  * déjà ouverts pour stdout et stderr.
@@ -76,11 +83,7 @@ static int run_simple_with_fds(const command *cmd, int fd_out, int fd_err)
     if (waitpid(pid, &status, 0) < 0) {
         perror("waitpid");
     } else {
-        if (WIFEXITED(status)) {
-            ret = WEXITSTATUS(status);
-        } else {
-            ret = -1;
-        }
+        ret = exitcode_from_status(status);
     }
 
     free(argv);
@@ -283,12 +286,33 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
             return last_status;
         }
 
+        case TYPE_IF : {
+            // on attend 2 ou 3 sous-commandes : cond, then, [else]
+            if ((cmd->nb_cmds != 2) && (cmd->nb_cmds != 3)) {
+                fprintf(stderr, "IF doit avoir 2 ou 3 sous-commandes\n");
+                errno = EINVAL;
+                return -1;
+            }
 
-        case TYPE_IF:
-            fprintf(stderr, "run_complex_with_fds : TYPE_IF non implémenté (jalon 1)\n");
-            errno = ENOSYS;
-            return -1;
+            int cond_ret = run_complex_with_fds(&cmd->cmds[0], fd_out, fd_err);
+            if (cond_ret < 0) return -1;
 
+            if (cond_ret == 0) {
+                // then
+                int then_ret = run_complex_with_fds(&cmd->cmds[1], fd_out, fd_err);
+                return then_ret;
+            } else {
+                // else optionnel
+                if (cmd->nb_cmds == 3) {
+                    int else_ret = run_complex_with_fds(&cmd->cmds[2], fd_out, fd_err);
+                    return else_ret;
+                } else {
+                    // pas de else : on renvoie le status de la condition
+                    return cond_ret;
+                }
+            }
+        }
+        
         default:
             fprintf(stderr, "run_complex_with_fds : type inconnu 0x%04x\n", cmd->type);
             errno = EINVAL;

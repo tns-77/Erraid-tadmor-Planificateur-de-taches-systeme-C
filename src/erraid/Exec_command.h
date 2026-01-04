@@ -3,6 +3,8 @@
 
 #include "../Serialisation/Command.h"
 
+int exitcode_from_status(int status);
+
 /**
  * Exécute une commande simple (TYPE_SIMPLE) avec redirection éventuelle
  * de stdout/stderr vers des fichiers.

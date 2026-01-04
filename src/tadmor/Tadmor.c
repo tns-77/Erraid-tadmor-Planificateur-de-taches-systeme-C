@@ -203,8 +203,9 @@ static int build_cmdline_rec(const command *cmd, sbuf *b, int is_root) {
         return 0;
     }
 
+    if (!is_root) sbuf_append(b, "( ");
+
     if (cmd->type == TYPE_SEQUENCE) {
-        if (!is_root) sbuf_append(b, "( ");
 
         for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
             if (i > 0) sbuf_append(b, " ; ");
