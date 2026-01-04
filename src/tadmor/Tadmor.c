@@ -189,34 +189,96 @@ static char *sbuf_steal(sbuf *b) {
     return p;
 }
 
+static int is_simple_cmd(const command *c) {
+    return (c != NULL) && (c->type == TYPE_SIMPLE);
+}
+
 static int build_cmdline_rec(const command *cmd, sbuf *b, int is_root) {
-    if (!cmd) return -1;
+    if (!cmd) {
+        return -1;
+    }
 
     if (cmd->type == TYPE_SIMPLE) {
         for (uint32_t i = 0; i < cmd->args.argc; i++) {
-            if (!cmd->args.argv || !cmd->args.argv[i] || !cmd->args.argv[i]->data)
+            if (!cmd->args.argv || !cmd->args.argv[i] || !cmd->args.argv[i]->data) { 
                 continue;
+            }
             const char *arg = (const char *)cmd->args.argv[i]->data;
-            if (i > 0) sbuf_append(b, " ");
-            if (sbuf_append_quoted(b, arg) < 0) return -1;
+            if (i > 0) {
+                sbuf_append(b, " ");
+            }
+            if (sbuf_append_quoted(b, arg) < 0) {
+                return -1;
+            }
         }
         return 0;
     }
 
     if (!is_root) sbuf_append(b, "( ");
 
-    if (cmd->type == TYPE_SEQUENCE) {
-
-        for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
-            if (i > 0) sbuf_append(b, " ; ");
-            if (build_cmdline_rec(&cmd->cmds[i], b, 0) < 0) return -1;
-        }
-
+    if ((cmd->nb_cmds == 0) || !cmd->cmds) {
         if (!is_root) sbuf_append(b, " )");
-        return 0;
+        return -1;
     }
 
-    sbuf_append(b, "<complex-command>");
+    switch (cmd->type) {
+        case TYPE_SEQUENCE: {
+            for (uint32_t i = 0; i < cmd->nb_cmds; i++) {
+                if (i > 0) {
+                    sbuf_append(b, " ; ");
+                }
+                if (build_cmdline_rec(&cmd->cmds[i], b, 0) < 0) {
+                    return -1;
+                }
+            }
+            break;
+        }
+
+        case TYPE_PIPELINE:
+            sbuf_append(b, "<pipeline>");
+            break;
+
+        case TYPE_IF: {
+            if (cmd->nb_cmds != 2 && cmd->nb_cmds != 3) {
+                return -1;
+            }
+            sbuf_append(b, "if ");
+            if (build_cmdline_rec(&cmd->cmds[0], b, 0) < 0) {
+                return -1;
+            }
+            if (is_simple_cmd(&cmd->cmds[0])) {
+                sbuf_append(b, " ;");
+            }
+            sbuf_append(b, " then ");
+            if (build_cmdline_rec(&cmd->cmds[1], b, 0) < 0) {
+                return -1;
+            }
+            if (cmd->nb_cmds == 3) {
+                if (is_simple_cmd(&cmd->cmds[1])) {
+                    sbuf_append(b, " ;");
+                }
+                sbuf_append(b, " else ");
+                if (build_cmdline_rec(&cmd->cmds[2], b, 0) < 0) {
+                    return -1;
+                }
+                if (is_simple_cmd(&cmd->cmds[2])) {
+                    sbuf_append(b, " ;");
+                }
+            } else {
+                if (is_simple_cmd(&cmd->cmds[1])) {
+                    sbuf_append(b, " ;");
+                }
+            }
+            sbuf_append(b, " fi");
+            break;
+        }
+
+        default:
+            sbuf_append(b, "<complex-command>");
+            break;
+    }
+    
+    if (!is_root) sbuf_append(b, " )");
     return 0;
 }
 

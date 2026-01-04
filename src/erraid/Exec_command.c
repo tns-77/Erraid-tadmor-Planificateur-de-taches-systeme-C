@@ -8,7 +8,7 @@
 
 static int exitcode_from_status(int status) {
     if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
+        return (uint16_t)WEXITSTATUS(status);
     }
     return 0xFFFF; // signal, stop, etc.
 }
@@ -73,12 +73,12 @@ static int run_simple_with_fds(const command *cmd, int fd_out, int fd_err)
         }
         execvp(argv[0], argv);
         perror("execvp");
-        _exit(-1);
+        _exit(127);
     }
 
     // Processus père
     int status;
-    int ret = -1;
+    int ret = 0xFFFF;
 
     if (waitpid(pid, &status, 0) < 0) {
         perror("waitpid");
@@ -312,7 +312,7 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
                 }
             }
         }
-        
+
         default:
             fprintf(stderr, "run_complex_with_fds : type inconnu 0x%04x\n", cmd->type);
             errno = EINVAL;
