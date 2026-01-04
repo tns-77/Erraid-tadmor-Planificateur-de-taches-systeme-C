@@ -173,10 +173,116 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
             return last_ret;
         }
 
-        case TYPE_PIPELINE:
-            fprintf(stderr, "run_complex_with_fds : TYPE_PIPELINE non implémenté (jalon 1)\n");
-            errno = ENOSYS;
-            return -1;
+        case TYPE_PIPELINE: {
+            int n = cmd->nb_cmds;
+            if (n < 2) {
+                fprintf(stderr, "Pipeline doit avoir au moins 2 commandes\n");
+                errno = EINVAL;
+                return -1;
+            }
+        
+            int pipes[n-1][2];   // N-1 pipes
+            pid_t pids[n];    //  N PIDs des processus fils à stocker pour waitpid
+        
+            // Création des pipes
+            for (int i = 0; i < n-1; i++) {
+                if (pipe(pipes[i]) < 0) {
+                    perror("pipe");
+                    // fermer tous les pipes déjà ouverts en cas d'échec pour éviter les fuites 
+                    for (int j = 0; j < i; j++) {
+                        close(pipes[j][0]);
+                        close(pipes[j][1]);
+                    }
+                    return -1;
+                }
+            }
+        
+            // Forker les processus
+            for (int i = 0; i < n; i++) {
+                pid_t pid = fork();
+                if (pid < 0) {
+                    perror("fork");
+                    // fermer tous les pipes
+                    for (int j = 0; j < n-1; j++) {
+                        close(pipes[j][0]);
+                        close(pipes[j][1]);
+                    }
+                    return -1;
+                }
+            
+                if (pid == 0) { // processus fils
+                    // redirection stdin
+                    if (i > 0) {
+                        if (dup2(pipes[i-1][0], STDIN_FILENO) < 0) {
+                            perror("dup2 stdin");
+                            _exit(0xFFFF);
+                        }
+                    }
+                
+                    // redirection stdout
+                    if (i < n-1) {
+                        if (dup2(pipes[i][1], STDOUT_FILENO) < 0) {
+                            perror("dup2 stdout");
+                            _exit(0xFFFF);
+                        }
+                    } else if (fd_out >= 0) {
+                        // dernier processus → redirige vers fd_out si fourni
+                        if (dup2(fd_out, STDOUT_FILENO) < 0) {
+                            perror("dup2 fd_out");
+                            _exit(0xFFFF);
+                        }
+                    }
+                
+                    // rediriger stderr si fourni
+                    if (fd_err >= 0) {
+                        if (dup2(fd_err, STDERR_FILENO) < 0) {
+                            perror("dup2 fd_err");
+                            _exit(0xFFFF);
+                        }
+                    }
+                
+                    // fermer tous les pipes dans le fils
+                    for (int j = 0; j < n-1; j++) {
+                        close(pipes[j][0]);
+                        close(pipes[j][1]);
+                    }
+                
+                    // exécuter la commande
+                    if (cmd->cmds[i].type == TYPE_SIMPLE) {
+                        int ret = run_simple_with_fds(&cmd->cmds[i], -1, -1);
+                        _exit(ret >= 0 ? ret : 0xFFFF);
+                    } else {
+                        // pour l'instant, on ne supporte que les simples dans la pipeline
+                        fprintf(stderr, "Pipeline : sous-commande non simple\n");
+                        _exit(0xFFFF);
+                    }
+                } else {
+                    // processus père
+                    pids[i] = pid;
+                }
+            }
+        
+            // fermer tous les pipes dans le père
+            for (int i = 0; i < n-1; i++) {
+                close(pipes[i][0]);
+                close(pipes[i][1]);
+            }
+        
+            // attendre tous les fils et récupérer le code du dernier
+            int last_status = -1;
+            for (int i = 0; i < n; i++) {
+                int status;
+                if (waitpid(pids[i], &status, 0) < 0) {
+                    perror("waitpid");
+                } else if (i == n-1) {
+                    if (WIFEXITED(status)) last_status = WEXITSTATUS(status);
+                    else last_status = 0xFFFF; // pas un exit normal
+                }
+            }
+        
+            return last_status;
+        }
+
 
         case TYPE_IF:
             fprintf(stderr, "run_complex_with_fds : TYPE_IF non implémenté (jalon 1)\n");
