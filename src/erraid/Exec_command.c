@@ -7,12 +7,11 @@
 #include <errno.h>
 
 /**
- * Exécute une commande simple (TYPE_SIMPLE) en utilisant
- * directement des descripteurs ouverts (fd_out / fd_err).
- *
- * - fd_out / fd_err :
- *      - si >= 0 → dup2 dessus
- *      - si < 0  → on laisse hériter (pas de redirection)
+ * Exécute une commande simple (TYPE_SIMPLE) avec des descripteurs
+ * déjà ouverts pour stdout et stderr.
+ * - fd_out / fd_err >= 0 : redirige les sorties.
+ * - fd_out / fd_err < 0 : laisse hériter les sorties du parent.
+ * Retour : code de retour du processus fils ou -1 en cas d'erreur.
  */
 static int run_simple_with_fds(const command *cmd, int fd_out, int fd_err)
 {
@@ -191,7 +190,16 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
     }
 }
 
-
+/**
+ * Exécute une commande composite (séquence, etc.).
+ *
+ * Pour TYPE_SEQUENCE :
+ *  - exécute toutes les sous-commandes, même si certaines échouent
+ *  - retourne le code de retour de la dernière sous-commande exécutée
+ *
+ * Pour TYPE_PIPELINE / TYPE_IF :
+ *  - actuellement non implémenté → retourne -1 et met errno = ENOSYS
+ */
 int run_command_if_complexe(const command *cmd,
                             const char *stdout_path,
                             const char *stderr_path)
