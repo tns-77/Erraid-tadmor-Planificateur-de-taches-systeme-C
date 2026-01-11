@@ -682,20 +682,20 @@ static void print_reply(uint16_t opcode, const reply *rep) {
 
         case OPCODE_REMOVE:
         case OPCODE_TERMINATE:
-            printf("OK\n");
             break;
 
         case OPCODE_CREATE:
         case OPCODE_COMBINE:
-            printf("OK\n");
+            write_uint64(STDOUT_FILENO, rep->ok_data.tasks[0].id);
+            write(STDOUT_FILENO, "\n", 1);
             break;
 
         default:
-            printf("OK\n");
+            write(STDOUT_FILENO, "OK\n", 3);
             break;
     }
 }
-
+    
 /**
  * Ouvre les tubes nommés pour communiquer avec le serveur.
  *
@@ -763,6 +763,8 @@ static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
  *  - OPCODE_TIMES : charge les exécutions de la tâche
  *  - OPCODE_STDOUT / STDERR : charge la sortie standard ou erreur
  *  - ANSTYPE_ER : lit le code d’erreur
+ *  - ANSTYPE_OK : lit les données spécifiques à l’opération
+ *  
  *
  * @param opcode Code de l’opération pour savoir quoi lire
  * @param rep_fd Descripteur de fichier du pipe de réponse
