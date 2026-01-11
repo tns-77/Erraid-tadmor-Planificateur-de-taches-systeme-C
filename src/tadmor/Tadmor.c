@@ -695,7 +695,7 @@ static void print_reply(uint16_t opcode, const reply *rep) {
             break;
     }
 }
-    
+
 /**
  * Ouvre les tubes nommés pour communiquer avec le serveur.
  *
@@ -753,6 +753,54 @@ static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
             return -1;
     }
     return 0;
+}
+/**
+ * send_request_full - Envoie une requête complète au démon via un descripteur
+ *
+ * @param opcode    : code de l'opération (OPCODE_XXX)
+ * @param req_fd    : descripteur de fichier pour écrire la requête
+ * @param taskid    : identifiant de la tâche (si applicable)
+ * @param arguments : arguments de la tâche (pour CREATE)
+ * @param timing    : structure timing associée à la tâche
+ * @param nb_tasks  : nombre de tâches à combiner (pour COMBINE)
+ * @param tasks     : tableau de tâches à combiner (pour COMBINE)
+ *
+ * Cette fonction envoie la requête correspondant à l'opcode fourni :
+ *   - OPCODE_LIST, OPCODE_TIMES, OPCODE_STDOUT, OPCODE_STDERR : envoie simplement taskid si nécessaire
+ *   - OPCODE_REMOVE : envoie opcode + taskid
+ *   - OPCODE_TERMINATE : envoie uniquement opcode
+ *   - OPCODE_CREATE : envoie opcode + timing + arguments
+ *   - OPCODE_COMBINE : envoie opcode + timing + nombre de tâches + tableau de tâches
+ *
+ * Retour :
+ *   0  : succès
+ *  -1  : erreur lors de l'écriture sur req_fd
+ */
+static int send_request_full(uint16_t opcode , int req_fd , uint64_t taskid ,arguments *arguments ,  timing timing , uint16_t nb_tasks , task*tasks){
+
+    if  ( opcode == (opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR || OPCODE_LIST ) ) {
+        send_request(opcode,req_fd,taskid) ;
+    }
+    if ( opcode == OPCODE_REMOVE ) {
+        write_uint16(req_fd,opcode) ; 
+        write_uint64(req_fd,taskid) ;
+    }
+    if ( opcode == OPCODE_TERMINATE ) {
+        write_uint16(req_fd,opcode) ;
+    }
+    if ( opcode == OPCODE_CREATE ) {
+        write_uint16(req_fd,opcode) ;
+        write_timing(req_fd,&timing) ;
+        serialize_arguments(req_fd,arguments) ;
+    }
+    if ( opcode == OPCODE_COMBINE ) {
+        write_uint16(req_fd,opcode) ;
+        write_timing(req_fd,&timing) ;
+        write_uint32(req_fd,nb_tasks) ;
+        for ( uint16_t i = 0 ; i < nb_tasks ; i++ ) {
+            serialize_task(req_fd,&tasks[i]);
+        }
+    }
 }
 
 /**
