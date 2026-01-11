@@ -68,7 +68,13 @@ static int create_task_sequence_on_disk(const char *tasks_root,
 static int copy_file_fd(const char *src, const char *dst);
 static task *find_task_by_id(const erraid *e, uint64_t id);
 
- static int copy_dir_contents(const char *src_dir, const char *dst_dir);
+static int create_task_pipeline_on_disk(const char *tasks_root, uint64_t new_id,const timing *ti,const uint64_t *ids,uint32_t n);
+static int create_task_if_on_disk(const char *tasks_root,
+                                  uint64_t new_id,
+                                  const timing *ti,
+                                  const uint64_t *ids,
+                                  uint32_t n);
+static int copy_dir_contents(const char *src_dir, const char *dst_dir);
 
 static uint64_t g_next_taskid = 1;
 
@@ -730,12 +736,17 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             if (read_timing(req_fd, &ti) != 0) goto combine_nf;
 
             /* Lire TYPE et N */
-            ctype = read_uint16(req_fd);    /* attendu : 'SQ' */
+            ctype = read_uint16(req_fd);
             n = read_uint32(req_fd);
 
-            /* SQ uniquement pour l’instant */
-            if (ctype != TYPE_SEQUENCE) goto combine_nf;
-            if (n == 0) goto combine_nf;
+            /* Valider suivant type */
+            if (ctype == TYPE_SEQUENCE || ctype == TYPE_PIPELINE) {
+                if (n == 0) goto combine_nf;
+            } else if (ctype == TYPE_IF) {
+                if (n != 2 && n != 3) goto combine_nf;
+            } else {
+                goto combine_nf;
+            }
 
             ids = calloc(n, sizeof(uint64_t));
             if (!ids) goto combine_nf;
@@ -752,7 +763,16 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             /* Créer nouvelle task */
             uint64_t new_id = g_next_taskid++;
 
-            if (create_task_sequence_on_disk(tasks_root, new_id, &ti, ids, n) != 0) {
+            int ok = -1;
+            if (ctype == TYPE_SEQUENCE) {
+                ok = create_task_sequence_on_disk(tasks_root, new_id, &ti, ids, n);
+            } else if (ctype == TYPE_PIPELINE) {
+                ok = create_task_pipeline_on_disk(tasks_root, new_id, &ti, ids, n);
+            } else { /* TYPE_IF */
+                ok = create_task_if_on_disk(tasks_root, new_id, &ti, ids, n);
+            }
+
+            if (ok != 0) {
                 char new_dir[PATH_MAX];
                 snprintf(new_dir, sizeof(new_dir), "%s/%lu", tasks_root, (unsigned long)new_id);
                 rm_rf(new_dir);
@@ -778,7 +798,7 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             e->tasks = new_tab;
             e->tasks[e->count++] = nt;
 
-            /* Consommer anciennes tâches */
+            /* Consommer anciennes tâches (comme dans l’exemple du sujet) */
             for (uint32_t i = 0; i < n; i++) {
                 char old_path[PATH_MAX];
                 snprintf(old_path, sizeof(old_path), "%s/%lu", tasks_root, (unsigned long)ids[i]);
@@ -1207,8 +1227,7 @@ static int create_task_sequence_on_disk(const char *tasks_root,
                                         uint64_t new_id,
                                         const timing *ti,
                                         const uint64_t *ids,
-                                        uint32_t n)
-{
+                                        uint32_t n){
     char task_dir[PATH_MAX];
     char cmd_dir[PATH_MAX];
     char timing_path[PATH_MAX];
@@ -1251,7 +1270,94 @@ static int create_task_sequence_on_disk(const char *tasks_root,
 }
 
 
+static int create_task_pipeline_on_disk(const char *tasks_root,
+                                        uint64_t new_id,
+                                        const timing *ti,
+                                        const uint64_t *ids,
+                                        uint32_t n)
+{
+    char task_dir[PATH_MAX];
+    char cmd_dir[PATH_MAX];
+    char timing_path[PATH_MAX];
+    char type_path[PATH_MAX];
 
+    snprintf(task_dir, sizeof(task_dir), "%s/%lu", tasks_root, (unsigned long)new_id);
+    snprintf(cmd_dir, sizeof(cmd_dir), "%s/cmd", task_dir);
+    snprintf(timing_path, sizeof(timing_path), "%s/timing", task_dir);
+    snprintf(type_path, sizeof(type_path), "%s/type", cmd_dir);
+
+    if (mkdir(task_dir, 0777) < 0) return -1;
+    if (mkdir(cmd_dir, 0777) < 0) { rm_rf(task_dir); return -1; }
+
+    int fd = open(timing_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { rm_rf(task_dir); return -1; }
+    if (write_timing(fd, ti) < 0) { close(fd); rm_rf(task_dir); return -1; }
+    close(fd);
+
+    fd = open(type_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { rm_rf(task_dir); return -1; }
+    write_uint16(fd, TYPE_PIPELINE);   /* <-- à avoir dans Protocole.h */
+    close(fd);
+
+    for (uint32_t i = 0; i < n; i++) {
+        char dst_sub[PATH_MAX];
+        char src_cmd[PATH_MAX];
+
+        snprintf(dst_sub, sizeof(dst_sub), "%s/%u", cmd_dir, i);
+        snprintf(src_cmd, sizeof(src_cmd), "%s/%lu/cmd", tasks_root, (unsigned long)ids[i]);
+
+        if (mkdir(dst_sub, 0777) < 0) { rm_rf(task_dir); return -1; }
+        if (copy_dir_contents(src_cmd, dst_sub) < 0) { rm_rf(task_dir); return -1; }
+    }
+
+    return 0;
+}
+
+static int create_task_if_on_disk(const char *tasks_root,
+                                  uint64_t new_id,
+                                  const timing *ti,
+                                  const uint64_t *ids,
+                                  uint32_t n)
+{
+    /* n doit être 2 ou 3 : (if cmd1 then cmd2 [else cmd3]) */
+    if (n != 2 && n != 3) return -1;
+
+    char task_dir[PATH_MAX];
+    char cmd_dir[PATH_MAX];
+    char timing_path[PATH_MAX];
+    char type_path[PATH_MAX];
+
+    snprintf(task_dir, sizeof(task_dir), "%s/%lu", tasks_root, (unsigned long)new_id);
+    snprintf(cmd_dir, sizeof(cmd_dir), "%s/cmd", task_dir);
+    snprintf(timing_path, sizeof(timing_path), "%s/timing", task_dir);
+    snprintf(type_path, sizeof(type_path), "%s/type", cmd_dir);
+
+    if (mkdir(task_dir, 0777) < 0) return -1;
+    if (mkdir(cmd_dir, 0777) < 0) { rm_rf(task_dir); return -1; }
+
+    int fd = open(timing_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { rm_rf(task_dir); return -1; }
+    if (write_timing(fd, ti) < 0) { close(fd); rm_rf(task_dir); return -1; }
+    close(fd);
+
+    fd = open(type_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { rm_rf(task_dir); return -1; }
+    write_uint16(fd, TYPE_IF);         /* <-- à avoir dans Protocole.h */
+    close(fd);
+
+    for (uint32_t i = 0; i < n; i++) {
+        char dst_sub[PATH_MAX];
+        char src_cmd[PATH_MAX];
+
+        snprintf(dst_sub, sizeof(dst_sub), "%s/%u", cmd_dir, i);
+        snprintf(src_cmd, sizeof(src_cmd), "%s/%lu/cmd", tasks_root, (unsigned long)ids[i]);
+
+        if (mkdir(dst_sub, 0777) < 0) { rm_rf(task_dir); return -1; }
+        if (copy_dir_contents(src_cmd, dst_sub) < 0) { rm_rf(task_dir); return -1; }
+    }
+
+    return 0;
+}
 
 
 
