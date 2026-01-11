@@ -41,9 +41,11 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <errno.h>
 #include <sys/select.h>  // pour select(), fd_set, FD_ZERO, FD_SET
 #include <sys/time.h>    
+#include <bits/waitflags.h>
 
 static int handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
 static int rm_rf(const char *path);
@@ -259,8 +261,7 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
         if (mkdir_p(pipes_dir, 0777) < 0) {
             perror("mkdir_p pipes_dir");
             return -1;
-        }
-
+        } 
 
         if (erraid_load_tasks(e, tasks_root) != 0) {
             fprintf(stderr, "erraid_run: impossible de charger les tâches\n");
@@ -331,6 +332,9 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
         }
        
         /* --- Fin gestion des requêtes --- */
+
+         while (waitpid(-1, NULL, WNOHANG) > 0) {} //on empeche les zombies de rester
+
         now_t = time(NULL);
         if (now_t >= next_tick) {
             struct tm now;
@@ -864,10 +868,7 @@ static uint64_t next_max_taskid_on_disk(const char *tasks_root)
 }
 
 
-static int create_task_simple_on_disk(const char *tasks_root,
-                                      uint64_t id,
-                                      const timing *ti,
-                                      const arguments *args)
+static int create_task_simple_on_disk(const char *tasks_root,uint64_t id,const timing *ti,const arguments *args)
 {
     if (!tasks_root || !ti || !args) return -1;
 
