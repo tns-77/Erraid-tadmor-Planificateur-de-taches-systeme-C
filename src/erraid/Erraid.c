@@ -280,6 +280,11 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
     int req_fd = open(request_pipe, O_RDWR);
     if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
 
+    //mis en rdwr pour éviter les blockae
+        int rep_fd = open(reply_pipe, O_RDWR);
+        if (rep_fd < 0) { perror("ouverture reply_pipe"); exit(1); }
+
+
      /* --- Fin ouverture des pipes  ---*/     
     
    time_t next_tick = (time(NULL) / 60 + 1) * 60;
@@ -302,13 +307,7 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
         }
 
         if (r > 0 && FD_ISSET(req_fd, &rfds)) {
-            int rep_fd = open(reply_pipe, O_WRONLY);
-            if (rep_fd >= 0) {
                 handle_request(req_fd, rep_fd, e,tasks_root);
-                close(rep_fd);
-            } else if (errno != ENXIO) {
-                perror("open reply_pipe");
-            }
         }
        
         /* --- Fin gestion des requêtes --- */
@@ -365,6 +364,8 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
             next_tick += 60;
         }
     }
+    close(rep_fd);
+
     close(req_fd);
     return 0;
 }
@@ -533,12 +534,18 @@ void handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
             char path[PATH_MAX];
             snprintf(path, sizeof(path), "%s/%lu/times-exitcodes",tasks_root, t->id);
             int fd = open(path, O_RDONLY);
-            if (fd < 0) {
-                perror("open times-exitcodes");
-                write_uint16(rep_fd, ANSTYPE_ER);
-                write_uint16(rep_fd, 0x4E46); // pas trouvé
-                break;
-            }
+                if (fd < 0) {
+                    if (errno == ENOENT) {
+                        write_uint16(rep_fd, ANSTYPE_OK);
+                        write_uint32(rep_fd, 0);
+                        break;
+                    }
+                    perror("open times-exitcodes");
+                    write_uint16(rep_fd, ANSTYPE_ER);
+                    write_uint16(rep_fd, ERRCODE_NF);
+                    break;
+                }
+
         
             // Compter le nombre d'enregistrements
             off_t sz = lseek(fd, 0, SEEK_END);
