@@ -276,7 +276,7 @@ int erraid_run(erraid *e, const char *tasks_root) {
      /* --- Fin création des pipes --- */ 
 
      /* --- Ouverture des pipes --- */
-    int req_fd = open(request_pipe, O_RDWR | O_NONBLOCK);
+    int req_fd = open(request_pipe, O_RDWR );
     if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
 
      /* --- Fin ouverture des pipes  ---*/     
@@ -301,7 +301,7 @@ int erraid_run(erraid *e, const char *tasks_root) {
         }
 
         if (r > 0 && FD_ISSET(req_fd, &rfds)) {
-            int rep_fd = open(reply_pipe, O_WRONLY | O_NONBLOCK);
+            int rep_fd = open(reply_pipe, O_WRONLY );
             if (rep_fd >= 0) {
                 handle_request(req_fd, rep_fd, e);
                 close(rep_fd);
@@ -320,8 +320,6 @@ int erraid_run(erraid *e, const char *tasks_root) {
                 continue;
             }
 
-            // ici tu fais ton "si timing_matches_now" etc.
-            // MAIS idéalement : vérifier tm_sec proche de 0 (optionnel)
             for (size_t i = 0; i < e->count; i++) {
                 task *t = e->tasks[i];
                 if (!t || !t->timing || !t->cmd)

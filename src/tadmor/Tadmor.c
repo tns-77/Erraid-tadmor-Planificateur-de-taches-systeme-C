@@ -16,12 +16,20 @@
 #include <getopt.h>
 #include <inttypes.h>
 
+
+/* Affiche l’aide à l’utilisation à l'utilisateur lorsce qu'il se trompe 
+* prog : nom du programme   
+*/
 static void usage(const char *prog) {
     fprintf(stderr,
         "Usage:\n  %s [-p PIPES_DIR] -l\n  %s [-p PIPES_DIR] -x TASKID\n  %s [-p PIPES_DIR] -o TASKID\n  %s [-p PIPES_DIR] -e TASKID\n",
         prog, prog, prog, prog);
 }
 
+
+/* Affiche une réponse d’erreur selon le code lu dans la reply 
+* rep : pointeur vers la structure reply    
+*/
 static void print_error_reply(const reply *rep) {
     if (!rep) return;
 
@@ -34,7 +42,10 @@ static void print_error_reply(const reply *rep) {
     }
 }
 
-
+/* Affiche le contenu d’une chaîne de caractères de la structure String défini au Jalon 1 
+(ecriture brutale des octets dans stdout)
+* s : pointeur vers la structure String à afficher
+*/
 static void print_output_string(const String *s) {
     if (!s || s->length == 0 || s->data == NULL) {
         return;
@@ -42,7 +53,26 @@ static void print_output_string(const String *s) {
     fwrite(s->data, 1, s->length, stdout);
 }
 
-
+/**
+ * Convertit un ensemble de bits en une chaîne de caractères lisible
+ * représentant soit des valeurs isolées, soit des intervalles continus.
+ *
+ * Exemple :
+ *  - bits actifs : {1,2,3,6,7,9}
+ *  - résultat    : "1-3,6-7,9"
+ *  - bits actifs : {}
+ *
+ * Elle est utilisée pour afficher de manière compréhensible des horaires
+ * stockés sous forme compacte (bitsets), par exemple dans un planificateur
+ * de tâches.
+ *
+ * @param max    Nombre total de bits à parcourir (ex : 60 pour les minutes)
+ * @param is_set Fonction qui indique si le bit d’indice i est actif
+ * @param ctx    Contexte opaque passé à is_set (bitset réel)
+ *
+ * @return Une chaîne allouée dynamiquement contenant la liste ou les intervalles,
+ *         ou "-" si aucun bit n’est actif. La chaîne doit être libérée avec free().
+ */
 static char *ranges_from_bits(int max, int (*is_set)(int i, void *ctx), void *ctx) {
     // buffer large : suffisant pour minutes (0-59)
     char buf[256];
@@ -73,11 +103,44 @@ static char *ranges_from_bits(int max, int (*is_set)(int i, void *ctx), void *ct
     return strdup(buf);
 }
 
-/* --- minutes (0..59) --- */
+/**
+ * Teste si un bit donné est positionné dans un bitset de 60 bits
+ * représentant les minutes (0 à 59).
+ *
+ * Cette fonction est utilisée comme callback par ranges_from_bits
+ * afin de vérifier si une minute donnée est sélectionnée.
+ *
+ * @param i   Indice du bit à tester (minute)
+ * @param ctx Pointeur vers un uint64_t contenant le bitset des minutes
+ *
+ * @return 1 si la minute est active, 0 sinon
+ */
+
 static int is_set_60(int i, void *ctx) {
     uint64_t bits = *(uint64_t *)ctx;
     return ((bits >> i) & 1ULL) != 0;
 }
+
+/**
+ * Convertit un bitset représentant les minutes (0 à 59) en une chaîne
+ * de caractères lisible pour l’utilisateur.
+ *
+ * Cas particuliers :
+ *  - aucun bit actif  → "-"
+ *  - tous les bits actifs → "*"
+ *
+ * Sinon, la fonction produit une liste de valeurs ou d’intervalles
+ * (ex : "10-15,30,45").
+ *
+ * Cette fonction sert à afficher les minutes d’exécution d’une tâche
+ * dans une interface en ligne de commande.
+ *
+ * @param bits Bitset des minutes stocké dans un uint64_t
+ *
+ * @return Chaîne allouée dynamiquement représentant les minutes sélectionnées.
+ *         Doit être libérée avec free().
+ */
+
 static char *bitset_to_list_60(uint64_t bits) {
     uint64_t mask = (1ULL << 60) - 1;
     bits &= mask;
@@ -86,11 +149,42 @@ static char *bitset_to_list_60(uint64_t bits) {
     return ranges_from_bits(60, is_set_60, &bits);
 }
 
-/* --- hours (0..23) --- */
+/**
+ * Teste si un bit donné est positionné dans un bitset de 24 bits
+ * représentant les heures (0 à 23).
+ *
+ * Cette fonction est utilisée comme callback par ranges_from_bits
+ * pour vérifier si une heure donnée est sélectionnée.
+ *
+ * @param i   Indice du bit à tester (heure)
+ * @param ctx Pointeur vers un uint32_t contenant le bitset des heures
+ *
+ * @return 1 si l’heure est active, 0 sinon
+ */
 static int is_set_24(int i, void *ctx) {
     uint32_t bits = *(uint32_t *)ctx;
     return ((bits >> i) & 1U) != 0;
 }
+
+/**
+ * Convertit un bitset représentant les heures (0 à 23) en une chaîne
+ * de caractères lisible.
+ *
+ * Cas particuliers :
+ *  - aucun bit actif  → "-"
+ *  - toutes les heures actives → "*"
+ *
+ * Sinon, la fonction génère une liste ou des intervalles d’heures
+ * (ex : "8-12,14,18").
+ *
+ * Cette fonction est utilisée pour afficher les heures d’exécution
+ * d’une tâche planifiée.
+ *
+ * @param bits Bitset des heures stocké dans un uint32_t
+ *
+ * @return Chaîne allouée dynamiquement représentant les heures sélectionnées.
+ *         Doit être libérée avec free().
+ */
 static char *bitset_to_list_24(uint32_t bits) {
     uint32_t mask = (1U << 24) - 1;
     bits &= mask;
@@ -99,11 +193,48 @@ static char *bitset_to_list_24(uint32_t bits) {
     return ranges_from_bits(24, is_set_24, &bits);
 }
 
-/* --- days (0..6) --- */
+/**
+ * Teste si un bit donné est positionné dans un bitset de 7 bits
+ * représentant les jours de la semaine.
+ *
+ * Convention utilisée :
+ *  - 0 : dimanche
+ *  - 1 : lundi
+ *  - 2 : mardi
+ *  - 3 : mercredi
+ *  - 4 : jeudi
+ *  - 5 : vendredi
+ *  - 6 : samedi
+ *
+ * @param i   Indice du bit à tester (jour de la semaine)
+ * @param ctx Pointeur vers un uint8_t contenant le bitset des jours
+ *
+ * @return 1 si le jour est actif, 0 sinon
+ */
 static int is_set_7(int i, void *ctx) {
     uint8_t bits = *(uint8_t *)ctx;
     return ((bits >> i) & 1U) != 0;
 }
+
+/**
+ * Convertit un bitset représentant les jours de la semaine (0 à 6)
+ * en une chaîne de caractères lisible.
+ *
+ * Cas particuliers :
+ *  - aucun jour sélectionné → "-"
+ *  - tous les jours sélectionnés → "*"
+ *
+ * Sinon, la fonction produit une liste ou des intervalles
+ * (ex : "1-5" pour lundi à vendredi).
+ *
+ * Cette fonction est utilisée pour afficher les jours d’exécution
+ * d’une tâche planifiée.
+ *
+ * @param bits Bitset des jours stocké dans un uint8_t
+ *
+ * @return Chaîne allouée dynamiquement représentant les jours sélectionnés.
+ *         Doit être libérée avec free().
+ */
 static char *bitset_to_list_7(uint8_t bits) {
     uint8_t mask = 0x7F;
     bits &= mask;
@@ -112,8 +243,26 @@ static char *bitset_to_list_7(uint8_t bits) {
     return ranges_from_bits(7, is_set_7, &bits);
 }
 
-
-static void timing_to_cron3(const timing *t, char **out_min, char **out_hour, char **out_day) {
+/**
+ * Convertit une structure timing interne en une représentation textuelle
+ * lisible pour l’utilisateur.
+ *
+ * Les champs minutes, heures et jours de la semaine sont stockés sous forme
+ * de bitsets pour des raisons d’efficacité. Cette fonction les transforme
+ * en chaînes de caractères compréhensibles (listes ou intervalles).
+ *
+ * Si le pointeur timing est NULL, les trois champs sont initialisés à "-"
+ * afin d’indiquer l’absence de contraintes temporelles.
+ *
+ * Les chaînes retournées sont allouées dynamiquement et doivent être libérées
+ * par l’appelant à l’aide de free().
+ *
+ * @param t        Pointeur vers la structure timing à convertir
+ * @param out_min  Chaîne résultat pour les minutes
+ * @param out_hour Chaîne résultat pour les heures
+ * @param out_day  Chaîne résultat pour les jours de la semaine
+ */
+static void timing_to_correct(const timing *t, char **out_min, char **out_hour, char **out_day) {
     if (!t) {
         *out_min  = strdup("-");
         *out_hour = strdup("-");
@@ -125,12 +274,38 @@ static void timing_to_cron3(const timing *t, char **out_min, char **out_hour, ch
     *out_day  = bitset_to_list_7(t->daysOfWeek);
 }
 
+/**
+ * sbuf (string buffer)
+ *
+ * Structure utilitaire représentant une chaîne de caractères dynamique.
+ * Elle permet de construire progressivement une chaîne sans avoir à gérer
+ * manuellement les reallocations à chaque ajout.
+ *
+ * - data : pointeur vers le buffer mémoire contenant la chaîne
+ * - len  : longueur actuelle de la chaîne (sans le '\0')
+ * - cap  : capacité totale allouée du buffer
+ *
+ * La chaîne est toujours maintenue terminée par '\0'.
+ */
 typedef struct {
     char *data;
     size_t len;
     size_t cap;
 } sbuf;
 
+
+/**
+ * Initialise un buffer de chaîne dynamique.
+ *
+ * Alloue un buffer initial de taille fixe (256 octets), initialise la longueur
+ * à zéro et garantit que la chaîne est valide (terminée par '\0').
+ *
+ * Cette fonction doit être appelée avant toute utilisation du sbuf.
+ *
+ * @param b Pointeur vers le sbuf à initialiser
+ *
+ * @return 0 en cas de succès, -1 en cas d’échec d’allocation mémoire
+ */
 static int sbuf_init(sbuf *b) {
     b->cap = 256;
     b->len = 0;
@@ -140,6 +315,21 @@ static int sbuf_init(sbuf *b) {
     return 0;
 }
 
+/**
+ * Assure que le buffer dispose d’une capacité suffisante pour ajouter
+ * un certain nombre de caractères supplémentaires.
+ *
+ * Si la capacité actuelle est insuffisante, le buffer est réalloué avec
+ * une taille doublée jusqu’à être suffisante.
+ *
+ * Cette stratégie permet de garantir une complexité amortie linéaire
+ * lors de la construction de chaînes longues.
+ *
+ * @param b     Pointeur vers le sbuf
+ * @param extra Nombre de caractères supplémentaires à ajouter
+ *
+ * @return 0 en cas de succès, -1 en cas d’échec de réallocation
+ */
 static int sbuf_reserve(sbuf *b, size_t extra) {
     if (b->len + extra + 1 <= b->cap) return 0;
     size_t newcap = b->cap;
@@ -151,6 +341,19 @@ static int sbuf_reserve(sbuf *b, size_t extra) {
     return 0;
 }
 
+/**
+ * Ajoute une chaîne de caractères à la fin du buffer.
+ *
+ * La fonction s’assure que la capacité du buffer est suffisante, puis
+ * copie la chaîne à la suite du contenu existant.
+ *
+ * La chaîne résultante est toujours terminée par '\0'.
+ *
+ * @param b Pointeur vers le sbuf
+ * @param s Chaîne à ajouter
+ *
+ * @return 0 en cas de succès, -1 en cas d’erreur mémoire
+ */
 static int sbuf_append(sbuf *b, const char *s) {
     size_t n = strlen(s);
     if (sbuf_reserve(b, n) < 0) return -1;
@@ -160,6 +363,19 @@ static int sbuf_append(sbuf *b, const char *s) {
     return 0;
 }
 
+/**
+ * Détermine si une chaîne doit être entourée de guillemets.
+ *
+ * Une chaîne nécessite des guillemets si elle contient des caractères
+ * d’espacement (espace, tabulation ou saut de ligne).
+ *
+ * Cette fonction est utilisée lors de la construction de commandes
+ * afin de préserver les arguments contenant des espaces.
+ *
+ * @param s Chaîne à analyser
+ *
+ * @return 1 si des guillemets sont nécessaires, 0 sinon
+ */
 static int needs_quotes(const char *s) {
     for (const char *p = s; *p; p++) {
         if (*p == ' ' || *p == '\t' || *p == '\n') return 1;
@@ -167,6 +383,23 @@ static int needs_quotes(const char *s) {
     return 0;
 }
 
+/**
+ * Ajoute une chaîne au buffer en l’entourant de guillemets si nécessaire.
+ *
+ * Si la chaîne ne contient aucun caractère d’espacement, elle est ajoutée
+ * telle quelle. Sinon :
+ *  - elle est entourée de guillemets doubles
+ *  - les guillemets internes sont échappés (\"), afin de produire
+ *    une chaîne valide.
+ *
+ * Cette fonction est particulièrement utile pour reconstruire une ligne
+ * de commande à partir d’arguments.
+ *
+ * @param b Pointeur vers le sbuf
+ * @param s Chaîne à ajouter
+ *
+ * @return 0 en cas de succès, -1 en cas d’erreur mémoire
+ */
 static int sbuf_append_quoted(sbuf *b, const char *s) {
     if (!needs_quotes(s)) return sbuf_append(b, s);
 
@@ -182,6 +415,21 @@ static int sbuf_append_quoted(sbuf *b, const char *s) {
     return sbuf_append(b, "\"");
 }
 
+/**
+ * Transfère la propriété du buffer interne à l’appelant.
+ *
+ * Cette fonction retourne le pointeur vers la chaîne construite et
+ * réinitialise le sbuf afin d’éviter toute double libération.
+ *
+ * Après l’appel, le sbuf ne contient plus de données valides.
+ *
+ * L’appelant devient responsable de libérer la mémoire retournée
+ * à l’aide de free().
+ *
+ * @param b Pointeur vers le sbuf
+ *
+ * @return Pointeur vers la chaîne construite
+ */
 static char *sbuf_steal(sbuf *b) {
     char *p = b->data;
     b->data = NULL;
@@ -189,10 +437,47 @@ static char *sbuf_steal(sbuf *b) {
     return p;
 }
 
+/**
+ * Indique si une commande est de type simple.
+ *
+ * Cette fonction vérifie :
+ *  - que le pointeur vers la commande n’est pas NULL
+ *  - que le type de la commande correspond à une commande simple
+ *
+ * Elle est utilisée pour distinguer les commandes simples des structures
+ * plus complexes (pipelines, redirections, etc.).
+ *
+ * @param c Pointeur vers la structure command
+ *
+ * @return 1 si la commande est simple, 0 sinon
+ */
 static int is_simple_cmd(const command *c) {
     return (c != NULL) && (c->type == TYPE_SIMPLE);
 }
 
+/**
+ * Construit récursivement une ligne de commande lisible à partir
+ * d’une structure command.
+ *
+ * Cette fonction parcourt la structure hiérarchique d’une commande
+ * (simple, séquence, pipeline, if/else) et ajoute les arguments
+ * au buffer sbuf en respectant la syntaxe.
+ *
+ * Elle est utilisée pour transformer une commande interne (struct command)
+ * en une chaîne qui pourrait être affichée ou exécutée dans un shell.
+ *
+ * Cas gérés :
+ *  - TYPE_SIMPLE : arguments simples
+ *  - TYPE_SEQUENCE : séquence de commandes séparées par ';'
+ *  - TYPE_IF : structure conditionnelle if/then/else/fi
+ *  - TYPE_PIPELINE et autres : affichage générique (<pipeline>, <complex-command>)
+ *
+ * @param cmd     Pointeur vers la commande à traiter
+ * @param b       Pointeur vers le sbuf qui contiendra la ligne de commande
+ * @param is_root Indique si c’est la commande racine (pas besoin de parenthèses)
+ *
+ * @return 0 en cas de succès, -1 en cas d’erreur (commande NULL ou mémoire insuffisante)
+ */
 static int build_cmdline_rec(const command *cmd, sbuf *b, int is_root) {
     if (!cmd) {
         return -1;
@@ -282,7 +567,21 @@ static int build_cmdline_rec(const command *cmd, sbuf *b, int is_root) {
     return 0;
 }
 
-
+/**
+ * Transforme une commande complète en ligne de commande lisible.
+ *
+ * Cette fonction initialise un sbuf, appelle la fonction récursive
+ * build_cmdline_rec pour construire la ligne, puis restitue la chaîne
+ * finale.
+ *
+ * Les chaînes sont **allouées dynamiquement** et doivent être libérées
+ * par l’appelant avec free().
+ *
+ * @param cmd Pointeur vers la commande à convertir
+ *
+ * @return Chaîne de caractères représentant la commande complète,
+ *         ou NULL en cas d’erreur mémoire ou si la commande est invalide
+ */
 static char *command_to_cmdline(const command *cmd) {
     sbuf b;
     if (sbuf_init(&b) < 0) return NULL;
@@ -293,7 +592,16 @@ static char *command_to_cmdline(const command *cmd) {
     return sbuf_steal(&b);
 }
 
-
+/**
+ * Affiche la liste des exécutions d’une tâche avec leurs dates et codes de sortie.
+ *
+ * Cette fonction parcourt le tableau runs contenu dans la réponse (reply)
+ * et affiche pour chaque exécution :
+ *  - la date et l’heure au format YYYY-MM-DD HH:MM:SS
+ *  - le code de sortie de la tâche
+ *
+ * @param rep Pointeur vers la structure reply contenant les informations d’exécution
+ */
 static void print_times_exitcodes(const reply *rep) {
     for (uint32_t i = 0; i < rep->ok_data.nb_runs; i++) {
         const task_run_wrapper *r = &rep->ok_data.runs[i];
@@ -309,12 +617,22 @@ static void print_times_exitcodes(const reply *rep) {
     }
 }
 
+/**
+ * Affiche la liste des tâches planifiées contenues dans une reply.
+ *
+ * Pour chaque tâche, la fonction :
+ *  - convertit les bitsets minutes, heures et jours en chaînes lisibles
+ *  - convertit la commande en ligne de commande
+ *  - affiche : ID : minutes heures jours commande
+ *
+ * @param rep Pointeur vers la reply contenant les tâches
+ */
 static void print_list(const reply *rep) {
     for (uint32_t i = 0; i < rep->ok_data.nb_tasks; i++) {
         const task *t = &rep->ok_data.tasks[i];
 
         char *min = NULL, *hour = NULL, *day = NULL;
-        timing_to_cron3(t->timing, &min, &hour, &day);
+        timing_to_correct(t->timing, &min, &hour, &day);
 
         char *cmdline = command_to_cmdline(t->cmd);
         if (!cmdline) cmdline = strdup("<invalid-command>");
@@ -328,6 +646,18 @@ static void print_list(const reply *rep) {
     }
 }
 
+/**
+ * Affiche une réponse (reply) selon le type d’opération (opcode).
+ *
+ * Selon l’opcode, la fonction appelle :
+ *  - print_list        (OPCODE_LIST)
+ *  - print_times_exitcodes (OPCODE_TIMES)
+ *  - print_output_string (OPCODE_STDOUT / OPCODE_STDERR)
+ *  - print OK ou erreurs pour les autres opérations
+ *
+ * @param opcode Code de l’opération effectuée
+ * @param rep    Pointeur vers la reply à afficher
+ */
 static void print_reply(uint16_t opcode, const reply *rep) {
     if (!rep) return;
 
@@ -366,6 +696,17 @@ static void print_reply(uint16_t opcode, const reply *rep) {
     }
 }
 
+/**
+ * Ouvre les tubes nommés pour communiquer avec le serveur.
+ *
+ * Crée les chemins pour les tubes request/reply et les ouvre en lecture/écriture.
+ *
+ * @param pipes_dir Répertoire contenant les tubes
+ * @param req       Pointeur vers le descripteur de fichier de la requête
+ * @param rep       Pointeur vers le descripteur de fichier de la réponse
+ *
+ * @return 0 en cas de succès, -1 en cas d’erreur
+ */
 static int open_pipes(const char *pipes_dir, int *req, int *rep) {
     char req_path[PATH_MAX];
     char rep_path[PATH_MAX];
@@ -392,6 +733,17 @@ static int open_pipes(const char *pipes_dir, int *req, int *rep) {
     return 0;
 }
 
+/**
+ * Envoie une requête au serveur via le descripteur de requête.
+ *
+ * Selon l’opcode, la fonction peut également envoyer un taskid.
+ *
+ * @param opcode Code de l’opération à effectuer
+ * @param req_fd Descripteur de fichier du pipe de requête
+ * @param taskid ID de la tâche (uniquement pour certaines requêtes)
+ *
+ * @return 0 en cas de succès, -1 en cas d’erreur
+ */
 static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
     write_uint16(req_fd, opcode);
     if (opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR) {
@@ -403,6 +755,21 @@ static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
     return 0;
 }
 
+/**
+ * Lit une réponse du serveur depuis le descripteur rep_fd.
+ *
+ * Cette fonction désérialise le contenu selon l’opcode :
+ *  - OPCODE_LIST : charge les tâches et leurs timings/commandes
+ *  - OPCODE_TIMES : charge les exécutions de la tâche
+ *  - OPCODE_STDOUT / STDERR : charge la sortie standard ou erreur
+ *  - ANSTYPE_ER : lit le code d’erreur
+ *
+ * @param opcode Code de l’opération pour savoir quoi lire
+ * @param rep_fd Descripteur de fichier du pipe de réponse
+ *
+ * @return Pointeur vers une structure reply allouée dynamiquement,
+ *         ou NULL en cas d’erreur mémoire ou lecture
+ */
 static reply *read_reply(uint16_t opcode, int rep_fd) {
     reply *rep = calloc(1, sizeof(reply));
     if(rep == NULL) {
@@ -424,6 +791,7 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
         return rep;
     } else if (rep->anstype == ANSTYPE_OK) {
         switch (opcode) {
+            // cas de la requête LIST
             case OPCODE_LIST: {
                 uint32_t n = read_uint32(rep_fd);
                 if(n > 0xFFFFFFFFu) {
@@ -476,6 +844,7 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
                 }
                 break;
             } 
+            // cas de la requête TIMES
             case OPCODE_TIMES: { 
                 rep->ok_data.nb_runs = read_uint32(rep_fd);
                 uint32_t n = rep->ok_data.nb_runs;
@@ -493,6 +862,7 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
                 }
                 break;
             }
+            // cas des requêtes STDOUT et STDERR    
             case OPCODE_STDOUT:
             case OPCODE_STDERR: {
                 uint32_t length = read_uint32(rep_fd);
@@ -529,7 +899,39 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
     }
     return rep;
 }
-
+/**
+ * Fonction principale du client Tadmor.
+ *
+ * Cette fonction implémente le client en ligne de commande qui interagit
+ * avec le serveur via des tubes nommés (pipes). Le client permet de :
+ *   - lister les tâches planifiées
+ *   - afficher les exécutions passées d’une tâche
+ *   - récupérer la sortie standard ou d’erreur d’une tâche
+ *
+ * Le client fonctionne selon le modèle suivant :
+ * 1. Analyse des arguments de la ligne de commande avec getopt
+ * 2. Détermination du mode d’exécution et de l’ID de tâche si nécessaire
+ * 3. Ouverture des tubes nommés request/reply
+ * 4. Envoi de la requête au serveur
+ * 5. Lecture et désérialisation de la réponse
+ * 6. Affichage des résultats ou des erreurs
+ * 7. Libération des ressources et fermeture des descripteurs
+ *
+ * Options supportées :
+ *   -p PIPES_DIR   : chemin vers le répertoire contenant les tubes
+ *   -l             : lister toutes les tâches (OPCODE_LIST)
+ *   -x TASKID      : afficher les exécutions d’une tâche (OPCODE_TIMES)
+ *   -o TASKID      : afficher stdout d’une tâche (OPCODE_STDOUT)
+ *   -e TASKID      : afficher stderr d’une tâche (OPCODE_STDERR)
+ *
+ * @param argc Nombre d’arguments
+ * @param argv Tableau des arguments
+ *
+ * @return Code de sortie :
+ *         0 si succès
+ *         1 si erreur serveur (réponse ANSTYPE_ER)
+ *        -1 si erreur côté client (arguments invalides, pipes, etc.)
+ */
 int main(int argc, char *argv[]) {
     const char *pipes_dir = NULL;
     int opt;

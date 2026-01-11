@@ -89,7 +89,10 @@ timing make_timing_from_lists(const int *minutes, int nb_min,
         t.daysOfWeek |= (1U << days[i]);
     return t;
 }
-
+/** */
+/**
+ * Réinitialise un timing.
+ */
 void timing_reset(timing *t) {
     if(t) {
         t->minutes = 0;
