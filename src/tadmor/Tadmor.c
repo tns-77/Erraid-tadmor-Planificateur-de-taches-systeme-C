@@ -777,7 +777,7 @@ static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
  *   0  : succès
  *  -1  : erreur lors de l'écriture sur req_fd
  */
-static int send_request_full(uint16_t opcode , int req_fd , uint64_t taskid ,arguments *arguments ,  timing timing , uint16_t nb_tasks , task*tasks){
+static int send_request_full(uint16_t opcode , int req_fd , uint64_t taskid ,arguments *arguments ,  timing timing , uint16_t nb_tasks , uint64_t*taskids){
 
     if  ( opcode == (opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR || OPCODE_LIST ) ) {
         send_request(opcode,req_fd,taskid);
@@ -799,7 +799,7 @@ static int send_request_full(uint16_t opcode , int req_fd , uint64_t taskid ,arg
         write_timing(req_fd,&timing) ;
         write_uint32(req_fd,nb_tasks) ;
         for ( uint16_t i = 0 ; i < nb_tasks ; i++ ) {
-            serialize_task(req_fd,&tasks[i]);
+            write_uint64(req_fd,taskids[i]);
         }
     }
 }
@@ -1141,18 +1141,7 @@ static void free_arguments_local(arguments *a) {
     a->argc = 0;
 }
 
-static task *build_tasks_from_ids(const uint64_t *ids, int nb_ids) {
-    task *ts = calloc((size_t)nb_ids, sizeof(task));
-    if (!ts) {
-        return NULL;
-    }
-    for (int i = 0; i < nb_ids; i++) {
-        ts[i].id = ids[i];
-        ts[i].timing = NULL;
-        ts[i].cmd = NULL;
-    }
-    return ts;
-}
+
 
 /**
  * Fonction principale du client Tadmor.
@@ -1386,7 +1375,6 @@ int main(int argc, char *argv[]) {
     arguments a;
     memset(&a, 0, sizeof(a));
 
-    task *comb_tasks = NULL;
     uint16_t nb_tasks_u16 = 0;
 
     if (mode == 7) {
@@ -1398,9 +1386,8 @@ int main(int argc, char *argv[]) {
     }
 
     if (mode == 8 || mode == 9 || mode == 10) {
-        comb_tasks = build_tasks_from_ids(ids, nb_ids);
-        if (!comb_tasks) {
-            fprintf(stderr, "Erreur build tasks\n");
+        if (!ids) {
+            fprintf(stderr, "Erreur build ids\n");
             free_arguments_local(&a);
             free(ids);
             return 1;
@@ -1421,7 +1408,6 @@ int main(int argc, char *argv[]) {
 
     if(open_pipes(pipes_dir, &req_fd, &rep_fd) < 0) {
         perror("open pipes");
-        free(comb_tasks);
         free_arguments_local(&a);
         free(ids);
         return -1;
@@ -1433,7 +1419,6 @@ int main(int argc, char *argv[]) {
         if (sr < 0) {
             fprintf(stderr, "send_request fail\n");
             close(req_fd); close(rep_fd);
-            free(comb_tasks);
             free_arguments_local(&a);
             free(ids);
             return 1;
@@ -1445,7 +1430,7 @@ int main(int argc, char *argv[]) {
                           (mode == 7 ? &a : NULL),
                           t,
                           (mode == 8 || mode == 9 || mode == 10) ? nb_tasks_u16 : 0,
-                          (mode == 8 || mode == 9 || mode == 10) ? comb_tasks : NULL);
+                          (mode == 8 || mode == 9 || mode == 10) ? ids : NULL);
     }
 
     int exit_code = 0;
@@ -1453,7 +1438,6 @@ int main(int argc, char *argv[]) {
     if (!rep) {
         fprintf(stderr, "read_reply fail\n");
         close(req_fd); close(rep_fd);
-        free(comb_tasks);
         free_arguments_local(&a);
         free(ids);
         return 1;
@@ -1468,7 +1452,6 @@ int main(int argc, char *argv[]) {
     close(req_fd);
     close(rep_fd);
 
-    free(comb_tasks);
     free_arguments_local(&a);
     free(ids);
 

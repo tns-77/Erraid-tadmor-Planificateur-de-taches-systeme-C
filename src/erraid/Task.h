@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include "../Serialisation/Command.h"
 #include "../Serialisation/Timing.h"
+#include "../Serialisation/String.h"
+#include "../Serialisation/integers.h"
 
 typedef struct Task {
     uint64_t id;        // identifiant unique = nom du dossier
