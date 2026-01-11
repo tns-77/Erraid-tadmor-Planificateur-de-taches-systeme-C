@@ -48,6 +48,8 @@
 static int handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
 static int rm_rf(const char *path);
 static void remove_task_from_memory(erraid *e, uint64_t taskid);
+static int mkdir_p(const char *path, mode_t mode);
+
 erraid *erraid_create() {
     erraid *e = calloc(1, sizeof(erraid));
     if (!e) {
@@ -240,20 +242,27 @@ static int append_time_exitcode(const char *tasks_root,
 
 int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foreground) {
     if (!e || !tasks_root) return -1;
-    if (erraid_load_tasks(e, tasks_root) != 0) {
-        fprintf(stderr, "erraid_run: impossible de charger les tâches\n");
-        return -1;
-    }
+    
+    
+        /* Crée RUN_DIR/tasks (et les parents) si besoin */
+        if (mkdir_p(tasks_root, 0777) < 0) {
+            perror("mkdir_p tasks_root");
+            return -1;
+        }
+         const char *pipes_dir = pipedir; // sous-dossier pipes
+
+        /* Crée PIPES_DIR (et les parents) si besoin */
+        if (mkdir_p(pipes_dir, 0777) < 0) {
+            perror("mkdir_p pipes_dir");
+            return -1;
+        }
 
 
+        if (erraid_load_tasks(e, tasks_root) != 0) {
+            fprintf(stderr, "erraid_run: impossible de charger les tâches\n");
+            return -1;
+        }
 
-    /* --- Création des pipes --- */
-
-    const char *pipes_dir = pipedir; // sous-dossier pipes
-    if (mkdir(pipes_dir, 0777) < 0 && errno != EEXIST) {
-        perror("mkdir pipes");
-        return -1;
-    }
 
     char request_pipe[PATH_MAX];
     char reply_pipe[PATH_MAX];
@@ -730,6 +739,58 @@ static void remove_task_from_memory(erraid *e, uint64_t taskid)
         }
     }
 }
+
+
+/*
+ * mkdir_p(path, mode)
+ * -------------------
+ * Reproduit le comportement de "mkdir -p".
+ *
+ * Objectif dans ce projet :
+ * - Au démarrage, erraid doit pouvoir créer RUN_DIR/tasks et PIPES_DIR
+ *   même si RUN_DIR (ou un parent) n'existe pas encore.
+ *
+ * Principe :
+ * - On copie le chemin dans un buffer modifiable.
+ * - On parcourt la chaîne et à chaque '/', on coupe temporairement la
+ *   chaîne pour créer le dossier intermédiaire.
+ * - On ignore EEXIST (le dossier existe déjà), car c'est normal au redémarrage.
+ */
+static int mkdir_p(const char *path, mode_t mode)
+{
+    char tmp[PATH_MAX];
+    size_t len;
+
+    /* path doit être non NULL */
+    if (!path) return -1;
+
+    /* on vérifie que path rentre dans tmp */
+    len = strnlen(path, sizeof(tmp));
+    if (len == 0 || len >= sizeof(tmp)) return -1;
+
+    /* on copie dans un buffer modifiable */
+    memcpy(tmp, path, len);
+    tmp[len] = '\0';
+
+    /* On parcourt tmp et on crée chaque composant du chemin.*/
+   
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';  /* coupe le chemin ici (dossier intermédiaire) */
+
+            if (mkdir(tmp, mode) < 0 && errno != EEXIST)
+                return -1;  /* erreur réelle */
+
+            *p = '/';   /* restaure le '/' pour continuer le parcours */
+        }
+    }
+    /* créer le dossier final */
+    if (mkdir(tmp, mode) < 0 && errno != EEXIST)
+        return -1;
+
+    return 0;
+}
+
 
 
  
