@@ -35,6 +35,10 @@
 #include "Exec_command.h"
 #include <fcntl.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 #include <linux/limits.h>
 #include <string.h>
 #include <time.h>
@@ -46,6 +50,7 @@
 #include <sys/select.h>  // pour select(), fd_set, FD_ZERO, FD_SET
 #include <sys/time.h>    
 #include <bits/waitflags.h>
+#include <alpha-linux-gnu/asm/signal.h>
 
 static int handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
 static int rm_rf(const char *path);
@@ -247,6 +252,12 @@ static int append_time_exitcode(const char *tasks_root,
 }
 
 int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foreground) {
+    if (!foreground) {
+        if (daemonize_simple() < 0) {
+            perror("daemonize");
+            return -1;
+        }
+    }
     if (!e || !tasks_root) return -1;
     
     
@@ -866,10 +877,44 @@ static uint64_t next_max_taskid_on_disk(const char *tasks_root)
     closedir(d);
     return max_id;
 }
+static int daemonize(void){
+    pid_t pid;
+
+    /* 1) premier fork */
+    pid = fork();
+    if (pid < 0) return -1;
+    if (pid > 0) _exit(0);  // le parent sort
+
+    /* 2) nouvelle session, détachement du terminal */
+    if (setsid() < 0) return -1;
+
+    /* 3) ignorer SIGHUP + second fork (évite de reprendre un terminal) */
+    signal(SIGHUP, SIG_IGN);
+
+    pid = fork();
+    if (pid < 0) return -1;
+    if (pid > 0) _exit(0);
+
+    /* 4) permissions et répertoire */
+    umask(0);
+    if (chdir("/") < 0) return -1;
+
+    /* 5) rediriger stdin/stdout/stderr vers /dev/null */
+    int fd = open("/dev/null", O_RDWR);
+    if (fd < 0) return -1;
+
+    dup2(fd, STDIN_FILENO);
+    dup2(fd, STDOUT_FILENO);
+    dup2(fd, STDERR_FILENO);
+
+    if (fd > STDERR_FILENO) close(fd);
+
+    return 0;
+}
 
 
-static int create_task_simple_on_disk(const char *tasks_root,uint64_t id,const timing *ti,const arguments *args)
-{
+
+static int create_task_simple_on_disk(const char *tasks_root,uint64_t id,const timing *ti,const arguments *args){
     if (!tasks_root || !ti || !args) return -1;
 
     char task_dir[PATH_MAX];
