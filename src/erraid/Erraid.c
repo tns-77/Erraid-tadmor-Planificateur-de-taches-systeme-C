@@ -49,6 +49,10 @@ static int handle_request(int req_fd, int rep_fd, erraid *e,const char* task_roo
 static int rm_rf(const char *path);
 static void remove_task_from_memory(erraid *e, uint64_t taskid);
 static int mkdir_p(const char *path, mode_t mode);
+static uint64_t next_max_taskid_on_disk(const char *tasks_root);
+static uint64_t next_taskid_in_memory(const erraid *e);
+static int create_task_simple_on_disk(const char *tasks_root, uint64_t id,const timing *ti,const arguments *args);
+static uint64_t g_next_taskid = 1;
 
 erraid *erraid_create() {
     erraid *e = calloc(1, sizeof(erraid));
@@ -262,6 +266,11 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
             fprintf(stderr, "erraid_run: impossible de charger les tâches\n");
             return -1;
         }
+        uint64_t max_disk = next_max_taskid_on_disk(tasks_root);
+        uint64_t max_mem  = next_taskid_in_memory(e);
+
+        g_next_taskid = (max_disk > max_mem ? max_disk : max_mem) + 1;
+
 
 
     char request_pipe[PATH_MAX];
@@ -610,18 +619,89 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
                     break;
                 }
             }
-
             // tache inexistante 
             if (!t) {
                 write_uint16(rep_fd, ANSTYPE_ER);
                 write_uint16(rep_fd, 0x4E46); // 'NF'
                 break;
             }
-
             // Envoi du stderr de la dernière exécution 
             send_output_file_or_error(rep_fd, req.taskid, "stderr",tasks_root);
             break;
         }
+        case OPCODE_CREATE: {
+            printf("[DEBUG] Requête CREATE reçue\n");
+
+            /* 1) Lire TIMING depuis le pipe */
+            timing ti;
+            if (read_timing(req_fd, &ti) != 0) {
+                fprintf(stderr, "[ERREUR] CREATE: read_timing\n");
+                /* Le sujet dit “OK only”, mais si c’est corrompu on renvoie ER */
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, ERRCODE_NF);
+                break;
+            }
+
+            /* 2) Lire ARGUMENTS depuis le pipe */
+            arguments args;
+            if (make_arguments_fd(req_fd, &args) != 0) {
+                fprintf(stderr, "[ERREUR] CREATE: make_arguments_fd\n");
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, ERRCODE_NF);
+                break;
+            }
+
+            /* 3) Allouer un nouvel ID (tu as déjà initialisé g_next_taskid au démarrage) */
+            uint64_t new_id = g_next_taskid++;
+
+            /* 4) Construire l’arborescence sur disque */
+            if (create_task_simple_on_disk(tasks_root, new_id, &ti, &args) != 0) {
+                fprintf(stderr, "[ERREUR] CREATE: create_task_simple_on_disk\n");
+                arguments_free(&args);
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, ERRCODE_NF);
+                break;
+            }
+
+            /* args n’est plus nécessaire : on a écrit sur disque */
+            arguments_free(&args);
+
+            /* 5) Charger la tâche depuis disque (comme erraid_load_tasks) et l’ajouter en mémoire */
+            char fullpath[PATH_MAX];
+            snprintf(fullpath, sizeof(fullpath), "%s/%lu", tasks_root, (unsigned long)new_id);
+
+            task *t = load_single_task(fullpath, new_id);
+            if (!t) {
+                fprintf(stderr, "[ERREUR] CREATE: load_single_task après écriture disque\n");
+                /* rollback : on supprime le dossier pour éviter une tâche fantôme */
+                rm_rf(fullpath);
+
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, ERRCODE_NF);
+                break;
+            }
+
+            task **new_tab = realloc(e->tasks, (e->count + 1) * sizeof(task *));
+            if (!new_tab) {
+                fprintf(stderr, "[ERREUR] CREATE: realloc\n");
+                free_task(t);
+                rm_rf(fullpath);
+
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, ERRCODE_NF);
+                break;
+            }
+
+            e->tasks = new_tab;
+            e->tasks[e->count] = t;
+            e->count++;
+
+            /* 6) Réponse protocole : OK + TASKID */
+            write_uint16(rep_fd, ANSTYPE_OK);
+            write_uint64(rep_fd, new_id);
+            break;
+        }
+
         case OPCODE_REMOVE: {
             /* Explication :
                - vérifier que la tâche existe (sinon ER NF)
@@ -740,6 +820,125 @@ static void remove_task_from_memory(erraid *e, uint64_t taskid)
     }
 }
 
+static uint64_t next_taskid_in_memory(const erraid *e)
+{
+    uint64_t max_id = 0;
+    if (!e || !e->tasks) return 0;
+
+    for (size_t i = 0; i < e->count; i++) {
+        if (e->tasks[i] && e->tasks[i]->id > max_id)
+            max_id = e->tasks[i]->id;
+    }
+    return max_id;
+}
+
+
+static uint64_t next_max_taskid_on_disk(const char *tasks_root)
+{
+    DIR *d = opendir(tasks_root);
+    if (!d) {
+        if (errno == ENOENT) return 0;  // pas encore de tasks/
+        return 0;                       // on reste simple : 0 si erreur
+    }
+
+    uint64_t max_id = 0;
+    struct dirent *ent;
+
+    while ((ent = readdir(d)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+
+            const char *s = ent->d_name;
+        uint64_t val = 0;
+        int ok = 1;
+
+        for (; *s; s++) {
+            if (*s < '0' || *s > '9') { ok = 0; break; }
+            val = val * 10 + (uint64_t)(*s - '0');
+        }
+
+        if (ok && val > max_id) max_id = val;
+    }
+
+    closedir(d);
+    return max_id;
+}
+
+
+static int create_task_simple_on_disk(const char *tasks_root,
+                                      uint64_t id,
+                                      const timing *ti,
+                                      const arguments *args)
+{
+    if (!tasks_root || !ti || !args) return -1;
+
+    char task_dir[PATH_MAX];
+    char cmd_dir[PATH_MAX];
+    char timing_path[PATH_MAX];
+    char type_path[PATH_MAX];
+    char argv_path[PATH_MAX];
+
+    snprintf(task_dir, sizeof(task_dir), "%s/%lu", tasks_root, (unsigned long)id);
+    snprintf(cmd_dir, sizeof(cmd_dir), "%s/cmd", task_dir);
+
+    snprintf(timing_path, sizeof(timing_path), "%s/timing", task_dir);
+    snprintf(type_path, sizeof(type_path), "%s/type", cmd_dir);
+    snprintf(argv_path, sizeof(argv_path), "%s/argv", cmd_dir);
+
+    /* 1) Crée tasks_root/<id>/ puis tasks_root/<id>/cmd */
+    if (mkdir(task_dir, 0777) < 0) {
+        perror("mkdir task_dir");
+        return -1;
+    }
+    if (mkdir(cmd_dir, 0777) < 0) {
+        perror("mkdir cmd_dir");
+        rm_rf(task_dir);
+        return -1;
+    }
+
+    /* 2) Écrit timing */
+    int fd = open(timing_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        perror("open timing");
+        rm_rf(task_dir);
+        return -1;
+    }
+    if (write_timing(fd, ti) < 0) {
+        close(fd);
+        rm_rf(task_dir);
+        return -1;
+    }
+    close(fd);
+
+    /* 3) Écrit cmd/type = TYPE_SIMPLE ('SI') */
+    fd = open(type_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        perror("open type");
+        rm_rf(task_dir);
+        return -1;
+    }
+    write_uint16(fd, TYPE_SIMPLE);
+    close(fd);
+
+    /* 4) Écrit cmd/argv = arguments sérialisés */
+    fd = open(argv_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        perror("open argv");
+        rm_rf(task_dir);
+        return -1;
+    }
+    if (serialize_arguments(fd, args) < 0) {
+        close(fd);
+        rm_rf(task_dir);
+        return -1;
+    }
+    close(fd);
+
+    return 0;
+}
+
+
+
+
 
 /*
  * mkdir_p(path, mode)
@@ -790,6 +989,9 @@ static int mkdir_p(const char *path, mode_t mode)
 
     return 0;
 }
+
+
+
 
 
 
