@@ -756,7 +756,7 @@ static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
 }
 
 /**
- * Lit une réponse du serveur depuis le descripteur rep_fd.
+ * Lit une réponse du serveur depuis le tube rep_fd.
  *
  * Cette fonction désérialise le contenu selon l’opcode :
  *  - OPCODE_LIST : charge les tâches et leurs timings/commandes
@@ -780,7 +780,9 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
     rep->anstype = read_uint16(rep_fd);
 
     if (rep->anstype == ANSTYPE_ER) {
+
         rep->err_data.errcode = read_uint16(rep_fd);
+
         if (rep->err_data.errcode == ERRCODE_NF) {
             fprintf(stderr, "tâche non trouvée\n");
         } else if (rep->err_data.errcode == ERRCODE_NR) {
@@ -791,8 +793,8 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
         return rep;
     } else if (rep->anstype == ANSTYPE_OK) {
         switch (opcode) {
-            // cas de la requête LIST
-            case OPCODE_LIST: {
+
+            case OPCODE_LIST: {                     // cas de la requête LIST
                 uint32_t n = read_uint32(rep_fd);
                 if(n > 0xFFFFFFFFu) {
                     rep->anstype = ANSTYPE_ER;
@@ -844,8 +846,8 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
                 }
                 break;
             } 
-            // cas de la requête TIMES
-            case OPCODE_TIMES: { 
+            
+            case OPCODE_TIMES: {                    // cas de la requête TIMES  
                 rep->ok_data.nb_runs = read_uint32(rep_fd);
                 uint32_t n = rep->ok_data.nb_runs;
                 rep->ok_data.runs = malloc(n * sizeof(task_run_wrapper));
@@ -862,9 +864,9 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
                 }
                 break;
             }
-            // cas des requêtes STDOUT et STDERR    
-            case OPCODE_STDOUT:
-            case OPCODE_STDERR: {
+                
+            case OPCODE_STDOUT:                    // cas de la requête STDOUT
+            case OPCODE_STDERR: {                  // cas de la requête STDERR
                 uint32_t length = read_uint32(rep_fd);
                 rep->ok_data.output.length = length;
                 rep->ok_data.output.data = NULL;
@@ -892,6 +894,24 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
                 }
                 break;
             }
+            case OPCODE_REMOVE:               // cas de la requête REMOVE  : que ok 
+            case OPCODE_TERMINATE:            // cas de la requête TERMINATE : que OK 
+            case OPCODE_CREATE:                // cas de la requête CREATE
+                rep->ok_data.tasks[0].id = read_uint64(rep_fd);
+                if (rep->ok_data.tasks[0].id == 0 ){
+                    perror("erreur lecture taskid") ;
+                    free_reply(rep) ;
+                    return NULL ; 
+
+                }     
+            case OPCODE_COMBINE:                // cas de la requête COMBINE
+                rep->ok_data.tasks[0].id = read_uint64(rep_fd);
+                if (rep->ok_data.tasks[0].id == 0 ){
+                    perror("erreur lecture taskid") ;
+                    free_reply(rep) ;
+                    return NULL ; 
+
+                }              
             default : 
                 fprintf(stderr, "Opcode non géré\n");
                 break;
