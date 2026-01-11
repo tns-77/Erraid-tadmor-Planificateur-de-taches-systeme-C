@@ -45,7 +45,7 @@
 #include <sys/select.h>  // pour select(), fd_set, FD_ZERO, FD_SET
 #include <sys/time.h>    
 
-static void handle_request(int req_fd, int rep_fd, erraid *e);
+static void handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
 
 erraid *erraid_create() {
     erraid *e = calloc(1, sizeof(erraid));
@@ -237,7 +237,7 @@ static int append_time_exitcode(const char *tasks_root,
     return 0;
 }
 
-int erraid_run(erraid *e, const char *tasks_root) {
+int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foreground) {
     if (!e || !tasks_root) return -1;
     if (erraid_load_tasks(e, tasks_root) != 0) {
         fprintf(stderr, "erraid_run: impossible de charger les tâches\n");
@@ -248,7 +248,7 @@ int erraid_run(erraid *e, const char *tasks_root) {
 
     /* --- Création des pipes --- */
 
-    const char *pipes_dir = "pipes"; // sous-dossier pipes
+    const char *pipes_dir = pipedir; // sous-dossier pipes
     if (mkdir(pipes_dir, 0777) < 0 && errno != EEXIST) {
         perror("mkdir pipes");
         return -1;
@@ -260,6 +260,7 @@ int erraid_run(erraid *e, const char *tasks_root) {
 
     snprintf(request_pipe, sizeof(request_pipe), "%s/%s", pipes_dir, "erraid-request-pipe");
     snprintf(reply_pipe, sizeof(reply_pipe), "%s/%s", pipes_dir, "erraid-reply-pipe");
+    mkdir(pipes_dir, 0755);
 
     if (mkfifo(request_pipe, 0666) < 0 && errno != EEXIST) {
         perror("mkfifo request_pipe");
@@ -276,23 +277,23 @@ int erraid_run(erraid *e, const char *tasks_root) {
      /* --- Fin création des pipes --- */ 
 
      /* --- Ouverture des pipes --- */
-    int req_fd = open(request_pipe, O_RDWR | O_NONBLOCK);
+    int req_fd = open(request_pipe, O_RDWR);
     if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
 
      /* --- Fin ouverture des pipes  ---*/     
     
-    time_t next_tick = (time(NULL) / 60 + 1) * 60;
+   time_t next_tick = (time(NULL) / 60 + 1) * 60;
+
+
 
     while (1) {
         time_t now_t = time(NULL);
-        int timeout = (int)(next_tick - now_t);
-        if (timeout < 0) timeout = 0;
-
+        
         fd_set rfds;
         FD_ZERO(&rfds);
         FD_SET(req_fd, &rfds);
 
-        struct timeval tv = { .tv_sec = timeout, .tv_usec = 0 };
+        struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
         int r = select(req_fd + 1, &rfds, NULL, NULL, &tv);
 
         if (r < 0) {
@@ -301,15 +302,15 @@ int erraid_run(erraid *e, const char *tasks_root) {
         }
 
         if (r > 0 && FD_ISSET(req_fd, &rfds)) {
-            int rep_fd = open(reply_pipe, O_WRONLY | O_NONBLOCK);
+            int rep_fd = open(reply_pipe, O_WRONLY);
             if (rep_fd >= 0) {
-                handle_request(req_fd, rep_fd, e);
+                handle_request(req_fd, rep_fd, e,tasks_root);
                 close(rep_fd);
             } else if (errno != ENXIO) {
                 perror("open reply_pipe");
             }
         }
-        
+       
         /* --- Fin gestion des requêtes --- */
         now_t = time(NULL);
         if (now_t >= next_tick) {
@@ -379,12 +380,12 @@ int erraid_run(erraid *e, const char *tasks_root) {
  * En cas d'erreur :
  *   - 'NR' si la tâche n'a jamais été exécutée (fichier absent)
  */
-static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *filename)
+static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *filename, const char *tasks_root)
 {
-    char path[256];
+    char path[PATH_MAX];
     // de la forme task/taskid/(stdout ou stderr)
-    snprintf(path, sizeof(path), "tasks/%lu/%s",
-             (unsigned long)taskid, filename);
+     snprintf(path, sizeof(path), "%s/%lu/%s",
+             tasks_root, (unsigned long)taskid, filename);
 
     // ouverture du fichier de sortie
     int fd = open(path, O_RDONLY);
@@ -453,7 +454,7 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
  * rep_fd : descripteur du pipe de réponse
  */
  
-void handle_request(int req_fd, int rep_fd, erraid *e ) {
+void handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
     uint16_t opcode;
     ssize_t r = read(req_fd, &opcode, sizeof(opcode));
 
@@ -530,7 +531,7 @@ void handle_request(int req_fd, int rep_fd, erraid *e ) {
         
             // Ouvrir le fichier times-exitcodes, je suis pas très sûr de code par contre pour l'ouverture 
             char path[PATH_MAX];
-            snprintf(path, sizeof(path), "tasks/%lu/times-exitcodes", t->id);
+            snprintf(path, sizeof(path), "%s/%lu/times-exitcodes",tasks_root, t->id);
             int fd = open(path, O_RDONLY);
             if (fd < 0) {
                 perror("open times-exitcodes");
@@ -576,7 +577,7 @@ void handle_request(int req_fd, int rep_fd, erraid *e ) {
             }
 
             // envoie du stdout
-            send_output_file_or_error(rep_fd, req.taskid, "stdout");
+            send_output_file_or_error(rep_fd, req.taskid, "stdout",tasks_root);
             break;
         }       
 
@@ -600,9 +601,12 @@ void handle_request(int req_fd, int rep_fd, erraid *e ) {
             }
 
             // Envoi du stderr de la dernière exécution 
-            send_output_file_or_error(rep_fd, req.taskid, "stderr");
+            send_output_file_or_error(rep_fd, req.taskid, "stderr",tasks_root);
             break;
         }
+       
+            
+
 
         default:
             printf("[DEBUG] Requête inconnue: 0x%X\n", req.opcode);
