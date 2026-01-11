@@ -49,8 +49,8 @@
 #include <errno.h>
 #include <sys/select.h>  // pour select(), fd_set, FD_ZERO, FD_SET
 #include <sys/time.h>    
-#include <bits/waitflags.h>
-#include <alpha-linux-gnu/asm/signal.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 static int handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
 static int rm_rf(const char *path);
@@ -59,6 +59,7 @@ static int mkdir_p(const char *path, mode_t mode);
 static uint64_t next_max_taskid_on_disk(const char *tasks_root);
 static uint64_t next_taskid_in_memory(const erraid *e);
 static int create_task_simple_on_disk(const char *tasks_root, uint64_t id,const timing *ti,const arguments *args);
+static int daemonize(void);
 static uint64_t g_next_taskid = 1;
 
 erraid *erraid_create() {
@@ -253,7 +254,7 @@ static int append_time_exitcode(const char *tasks_root,
 
 int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foreground) {
     if (!foreground) {
-        if (daemonize_simple() < 0) {
+        if (daemonize() < 0) {
             perror("daemonize");
             return -1;
         }
@@ -481,6 +482,8 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
 }
 
 
+
+
 /*
  * Lit une requête depuis le pipe et agit en conséquence:
  * - D'abbord on décripte le message reçu à travers le pipe en lisant le OPCODE.
@@ -491,22 +494,9 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
  */
  
 static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
-    uint16_t opcode;
-    ssize_t r = read(req_fd, &opcode, sizeof(opcode));
-
-    if (r < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return 0; // pas de requête
-        perror("read opcode");
-        return 0;
-    }
-
-    if (r != sizeof(opcode)) {
-        return 0; // lecture partielle → on ignore
-    }
-
+    uint16_t opcode = read_uint16(req_fd);
     request req;
-    req.opcode = be16toh(opcode);
+    req.opcode = opcode;
     req.taskid = 0;
 
     if (req.opcode == OPCODE_TIMES ||
