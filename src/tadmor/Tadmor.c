@@ -15,6 +15,7 @@
 #include "../erraid/Task.h"
 #include <getopt.h>
 #include <inttypes.h>
+#include <ctype.h>
 
 
 /* Affiche l’aide à l’utilisation à l'utilisateur lorsce qu'il se trompe 
@@ -779,7 +780,7 @@ static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
 static int send_request_full(uint16_t opcode , int req_fd , uint64_t taskid ,arguments *arguments ,  timing timing , uint16_t nb_tasks , task*tasks){
 
     if  ( opcode == (opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR || OPCODE_LIST ) ) {
-        send_request(opcode,req_fd,taskid) ;
+        send_request(opcode,req_fd,taskid);
     }
     if ( opcode == OPCODE_REMOVE ) {
         write_uint16(req_fd,opcode) ; 
@@ -969,6 +970,190 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
     }
     return rep;
 }
+
+static int parse_list_ranges(const char *s, int max, uint64_t *out_bits) {
+    if (!s || !out_bits) {
+        return -1;
+    }
+
+    if (strcmp(s, "*") == 0) {
+        if (max >= 64) {
+            return -1;
+        }
+        *out_bits = (max == 64) ? ~0ULL : ((1ULL << max) - 1ULL);
+        return 0;
+    }
+    if (strcmp(s, "-") == 0) {
+        *out_bits = 0;
+        return 0;
+    }
+
+    uint64_t bits = 0;
+
+    // copie modifiable
+    char *dup = strdup(s);
+    if (!dup) {
+        return -1;
+    }
+
+    char *save = NULL;
+    for (char *tok = strtok_r(dup, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+        // trim espaces
+        while (isspace((unsigned char)*tok)) {
+            tok++;
+        }
+        char *endsp = tok + strlen(tok);
+        while (endsp > tok && isspace((unsigned char)endsp[-1])) {
+            *--endsp = '\0';
+        }
+
+        if (*tok == '\0') { 
+            free(dup);
+            return -1;
+        }
+
+        char *dash = strchr(tok, '-');
+        long a, b;
+
+        if (!dash) {
+            char *end = NULL;
+            a = strtol(tok, &end, 10);
+            if (!tok[0] || (end && *end != '\0')) { free(dup); return -1; }
+            b = a;
+        } else {
+            *dash = '\0';
+            char *right = dash + 1;
+
+            char *end1 = NULL;
+            char *end2 = NULL;
+            a = strtol(tok, &end1, 10);
+            b = strtol(right, &end2, 10);
+
+            if (!tok[0] || !right[0] || (end1 && *end1 != '\0') || (end2 && *end2 != '\0')) {
+                free(dup);
+                return -1;
+            }
+        }
+
+        if (a < 0 || b < 0 || a > b || b >= max) {
+            free(dup);
+            return -1;
+        }
+
+        for (long i = a; i <= b; i++) {
+            bits |= (1ULL << i);
+        }
+    }
+
+    free(dup);
+    *out_bits = bits;
+    return 0;
+}
+
+static int build_timing_from_flags(int has_timing, int have_m, const char *m_str, int have_H, const char *H_str, int have_d, const char *d_str, timing *out_t) {
+    if (!out_t) {
+        return -1;
+    }
+    memset(out_t, 0, sizeof(*out_t));
+
+    if (!has_timing) {
+        // "no timing" => 0 partout
+        out_t->minutes = 0;
+        out_t->hours = 0;
+        out_t->daysOfWeek = 0;
+        return 0;
+    }
+
+    // si l'utilisateur a donné au moins un champ, il faut les 3
+    if (have_m || have_H || have_d) {
+        if (!(have_m && have_H && have_d)) {
+            fprintf(stderr, "Timing incomplet: il faut -m -H -d ensemble (ou rien, ou -n)\n");
+            return -1;
+        }
+
+        uint64_t mb=0, Hb=0, db=0;
+        if (parse_list_ranges(m_str, 60, &mb) < 0) {
+            fprintf(stderr, "Bad -m\n"); 
+            return -1; 
+        }
+        if (parse_list_ranges(H_str, 24, &Hb) < 0) {
+            fprintf(stderr, "Bad -H\n");
+            return -1;
+        }
+        if (parse_list_ranges(d_str,  7, &db) < 0) {
+            fprintf(stderr, "Bad -d\n");
+            return -1;
+        }
+
+        out_t->minutes = mb;               // uint64_t (bits 0..59)
+        out_t->hours = (uint32_t)Hb;       // bits 0..23
+        out_t->daysOfWeek = (uint8_t)db;   // bits 0..6
+        return 0;
+    }
+
+    // défaut: "*" partout
+    out_t->minutes = (1ULL << 60) - 1ULL;
+    out_t->hours = (1U << 24) - 1U;
+    out_t->daysOfWeek = 0x7F;
+    return 0;
+}
+
+
+static int build_arguments_from_argv(arguments *a, int argc, char **argv) {
+    if (!a) {
+        return -1;
+    }
+    memset(a, 0, sizeof(*a));
+
+    a->argc = (uint32_t)argc;
+    a->argv = calloc((size_t)argc, sizeof(String *));
+    if (!a->argv) {
+        return -1;
+    }
+    for (int i = 0; i < argc; i++) {
+        String *s = calloc(1, sizeof(String));
+        if (!s) {
+            return -1;
+        }
+        s->length = (uint32_t)strlen(argv[i]);
+        s->data = (uint8_t *)strdup(argv[i]); // length exclut '\0' mais data est une C-string
+        if (!s->data) {
+            return -1;
+        }
+        a->argv[i] = s;
+    }
+    return 0;
+}
+
+static void free_arguments_local(arguments *a) {
+    if (!a) {
+        return;
+    }
+    if (a->argv) {
+        for (uint32_t i = 0; i < a->argc; i++) {
+            if (a->argv[i]) {
+                free_string(a->argv[i]);
+            }
+        }
+        free(a->argv);
+    }
+    a->argv = NULL;
+    a->argc = 0;
+}
+
+static task *build_tasks_from_ids(const uint64_t *ids, int nb_ids) {
+    task *ts = calloc((size_t)nb_ids, sizeof(task));
+    if (!ts) {
+        return NULL;
+    }
+    for (int i = 0; i < nb_ids; i++) {
+        ts[i].id = ids[i];
+        ts[i].timing = NULL;
+        ts[i].cmd = NULL;
+    }
+    return ts;
+}
+
 /**
  * Fonction principale du client Tadmor.
  *
@@ -1182,12 +1367,47 @@ int main(int argc, char *argv[]) {
 
     if (!has_timing && (have_m || have_H || have_d)) {
         fprintf(stderr, "Option -n incompatible avec -m/-H/-d\n");
+        free(ids);
         return 1;
     }
 
     if ((have_m || have_H || have_d || !has_timing) && !(mode == 7 || mode == 8 || mode == 9 || mode == 10)) {
         fprintf(stderr, "Options timing uniquement avec -c ou (-s|-p|-i)\n");
+        free(ids);
         return 1;
+    }
+
+    timing t;
+    if (build_timing_from_flags(has_timing, have_m, m_str, have_H, H_str, have_d, d_str, &t) < 0) {
+        free(ids);
+        return 1;
+    }
+
+    arguments a;
+    memset(&a, 0, sizeof(a));
+
+    task *comb_tasks = NULL;
+    uint16_t nb_tasks_u16 = 0;
+
+    if (mode == 7) {
+        if (build_arguments_from_argv(&a, cmd_argc, cmd_argv) < 0) {
+            fprintf(stderr, "Erreur build arguments\n");
+            free(ids);
+            return 1;
+        }
+    }
+
+    if (mode == 8 || mode == 9 || mode == 10) {
+        comb_tasks = build_tasks_from_ids(ids, nb_ids);
+        if (!comb_tasks) {
+            fprintf(stderr, "Erreur build tasks\n");
+            free_arguments_local(&a);
+            free(ids);
+            return 1;
+        }
+        nb_tasks_u16 = (uint16_t)nb_ids;
+
+        (void)combine_type;
     }
 
     char default_pipes_dir[PATH_MAX];
@@ -1201,23 +1421,41 @@ int main(int argc, char *argv[]) {
 
     if(open_pipes(pipes_dir, &req_fd, &rep_fd) < 0) {
         perror("open pipes");
+        free(comb_tasks);
+        free_arguments_local(&a);
+        free(ids);
         return -1;
     }
 
-    if(send_request(opcode, req_fd, taskid) < 0) {
-        fprintf(stderr, "send_request fail\n");
-        close(req_fd);
-        close(rep_fd);
-        return -1;
+    int sr = 0;
+    if (opcode == OPCODE_LIST || opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR) {
+        sr = send_request(opcode, req_fd, taskid);
+        if (sr < 0) {
+            fprintf(stderr, "send_request fail\n");
+            close(req_fd); close(rep_fd);
+            free(comb_tasks);
+            free_arguments_local(&a);
+            free(ids);
+            return 1;
+        }
+    } else {
+        // REMOVE / TERMINATE / CREATE / COMBINE
+        // ne pas utiliser la valeur de retour (send_request_full ne retourne pas forcément)
+        send_request_full(opcode, req_fd, taskid,
+                          (mode == 7 ? &a : NULL),
+                          t,
+                          (mode == 8 || mode == 9 || mode == 10) ? nb_tasks_u16 : 0,
+                          (mode == 8 || mode == 9 || mode == 10) ? comb_tasks : NULL);
     }
 
     int exit_code = 0;
-
     reply *rep = read_reply(opcode, rep_fd);
-    if(rep == NULL) {
+    if (!rep) {
         fprintf(stderr, "read_reply fail\n");
-        close(req_fd);
-        close(rep_fd);
+        close(req_fd); close(rep_fd);
+        free(comb_tasks);
+        free_arguments_local(&a);
+        free(ids);
         return 1;
     }
 
@@ -1230,6 +1468,8 @@ int main(int argc, char *argv[]) {
     close(req_fd);
     close(rep_fd);
 
+    free(comb_tasks);
+    free_arguments_local(&a);
     free(ids);
 
     return exit_code;
