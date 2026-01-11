@@ -60,6 +60,16 @@ static uint64_t next_max_taskid_on_disk(const char *tasks_root);
 static uint64_t next_taskid_in_memory(const erraid *e);
 static int create_task_simple_on_disk(const char *tasks_root, uint64_t id,const timing *ti,const arguments *args);
 static int daemonize(void);
+static int create_task_sequence_on_disk(const char *tasks_root,
+                                        uint64_t new_id,
+                                        const timing *ti,
+                                        const uint64_t *ids,
+                                        uint32_t n);
+static int copy_file_fd(const char *src, const char *dst);
+static task *find_task_by_id(const erraid *e, uint64_t id);
+
+ static int copy_dir_contents(const char *src_dir, const char *dst_dir);
+
 static uint64_t g_next_taskid = 1;
 
 erraid *erraid_create() {
@@ -122,9 +132,8 @@ task *load_single_task(const char *task_dir, uint64_t id) {
         }
 
         if (read_timing(fd, t->timing) != 0) {
-            // timing corrompu → on oublie le timing
-            free(t->timing);
-            t->timing = NULL;
+            /* timing corrompu -> on force timing abstrait */
+            memset(t->timing, 0, sizeof(timing));
         }
         close(fd);
     } else {
@@ -428,11 +437,11 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
     int fd = open(path, O_RDONLY);
 
     //erreur 
-    if (fd < 0) {
-        write_uint16(rep_fd, ANSTYPE_ER);
-        write_uint16(rep_fd, ERRCODE_NR);
-        return;
-    }
+        if (fd < 0) {
+            write_uint16(rep_fd, ANSTYPE_ER);
+             write_uint16(rep_fd, ERRCODE_NR);
+            return;
+        }
 
     // récupération du size du fichier 
     struct stat st;
@@ -574,6 +583,11 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
         
             // Compter le nombre d'enregistrements
             off_t sz = lseek(fd, 0, SEEK_END);
+            if (sz < 0) { 
+                close(fd); 
+                write_uint16(rep_fd, ANSTYPE_ER);
+                 write_uint16(rep_fd, ERRCODE_NF);
+                  break; }
             lseek(fd, 0, SEEK_SET);
             uint32_t nbruns = sz / (8+2); // 8+2 = 10 octets par run
             write_uint16(rep_fd, ANSTYPE_OK);
@@ -704,6 +718,85 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             /* 6) Réponse protocole : OK + TASKID */
             write_uint16(rep_fd, ANSTYPE_OK);
             write_uint64(rep_fd, new_id);
+            break;
+        }
+        case OPCODE_COMBINE: {
+            timing ti;
+            uint16_t ctype;
+            uint32_t n;
+            uint64_t *ids = NULL;
+
+            /* Lire TIMING */
+            if (read_timing(req_fd, &ti) != 0) goto combine_nf;
+
+            /* Lire TYPE et N */
+            ctype = read_uint16(req_fd);    /* attendu : 'SQ' */
+            n = read_uint32(req_fd);
+
+            /* SQ uniquement pour l’instant */
+            if (ctype != TYPE_SEQUENCE) goto combine_nf;
+            if (n == 0) goto combine_nf;
+
+            ids = calloc(n, sizeof(uint64_t));
+            if (!ids) goto combine_nf;
+
+            for (uint32_t i = 0; i < n; i++) {
+                ids[i] = read_uint64(req_fd);
+            }
+
+            /* Vérifier existence des tâches */
+            for (uint32_t i = 0; i < n; i++) {
+                if (!find_task_by_id(e, ids[i])) goto combine_nf;
+            }
+
+            /* Créer nouvelle task */
+            uint64_t new_id = g_next_taskid++;
+
+            if (create_task_sequence_on_disk(tasks_root, new_id, &ti, ids, n) != 0) {
+                char new_dir[PATH_MAX];
+                snprintf(new_dir, sizeof(new_dir), "%s/%lu", tasks_root, (unsigned long)new_id);
+                rm_rf(new_dir);
+                goto combine_nf;
+            }
+
+            /* Charger et ajouter en mémoire */
+            char new_path[PATH_MAX];
+            snprintf(new_path, sizeof(new_path), "%s/%lu", tasks_root, (unsigned long)new_id);
+
+            task *nt = load_single_task(new_path, new_id);
+            if (!nt) {
+                rm_rf(new_path);
+                goto combine_nf;
+            }
+
+            task **new_tab = realloc(e->tasks, (e->count + 1) * sizeof(task *));
+            if (!new_tab) {
+                free_task(nt);
+                rm_rf(new_path);
+                goto combine_nf;
+            }
+            e->tasks = new_tab;
+            e->tasks[e->count++] = nt;
+
+            /* Consommer anciennes tâches */
+            for (uint32_t i = 0; i < n; i++) {
+                char old_path[PATH_MAX];
+                snprintf(old_path, sizeof(old_path), "%s/%lu", tasks_root, (unsigned long)ids[i]);
+                rm_rf(old_path);
+                remove_task_from_memory(e, ids[i]);
+            }
+
+            free(ids);
+
+            /* Réponse OK + new_id */
+            write_uint16(rep_fd, ANSTYPE_OK);
+            write_uint64(rep_fd, new_id);
+            break;
+
+        combine_nf:
+            if (ids) free(ids);
+            write_uint16(rep_fd, ANSTYPE_ER);
+            write_uint16(rep_fd, ERRCODE_NF);
             break;
         }
 
@@ -1022,6 +1115,137 @@ static int mkdir_p(const char *path, mode_t mode)
     /* créer le dossier final */
     if (mkdir(tmp, mode) < 0 && errno != EEXIST)
         return -1;
+
+    return 0;
+}
+
+
+
+
+//MÉTHODE UTILITAIRE COMBINE
+
+
+static task *find_task_by_id(const erraid *e, uint64_t id)
+{
+    if (!e || !e->tasks) return NULL;
+    for (size_t i = 0; i < e->count; i++) {
+        if (e->tasks[i] && e->tasks[i]->id == id) return e->tasks[i];
+    }
+    return NULL;
+}
+
+static int copy_file_fd(const char *src, const char *dst)
+{
+    int in = open(src, O_RDONLY);
+    if (in < 0) return -1;
+
+    int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (out < 0) { close(in); return -1; }
+
+    char buf[4096];
+    for (;;) {
+        ssize_t r = read(in, buf, sizeof(buf));
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            close(in); close(out);
+            return -1;
+        }
+        if (r == 0) break;
+
+        ssize_t off = 0;
+        while (off < r) {
+            ssize_t w = write(out, buf + off, (size_t)(r - off));
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                close(in); close(out);
+                return -1;
+            }
+            off += w;
+        }
+    }
+
+    close(in);
+    close(out);
+    return 0;
+}
+
+/* Copie le contenu de src_dir dans dst_dir (dst_dir existe déjà) */
+static int copy_dir_contents(const char *src_dir, const char *dst_dir)
+{
+    DIR *d = opendir(src_dir);
+    if (!d) return -1;
+
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, ".."))
+            continue;
+
+        char src_path[PATH_MAX];
+        char dst_path[PATH_MAX];
+        snprintf(src_path, sizeof(src_path), "%s/%s", src_dir, ent->d_name);
+        snprintf(dst_path, sizeof(dst_path), "%s/%s", dst_dir, ent->d_name);
+
+        struct stat st;
+        if (lstat(src_path, &st) < 0) { closedir(d); return -1; }
+
+        if (S_ISDIR(st.st_mode)) {
+            if (mkdir(dst_path, 0777) < 0) { closedir(d); return -1; }
+            if (copy_dir_contents(src_path, dst_path) < 0) { closedir(d); return -1; }
+        } else if (S_ISREG(st.st_mode)) {
+            if (copy_file_fd(src_path, dst_path) < 0) { closedir(d); return -1; }
+        } else {
+            closedir(d);
+            return -1;
+        }
+    }
+
+    closedir(d);
+    return 0;
+}
+
+static int create_task_sequence_on_disk(const char *tasks_root,
+                                        uint64_t new_id,
+                                        const timing *ti,
+                                        const uint64_t *ids,
+                                        uint32_t n)
+{
+    char task_dir[PATH_MAX];
+    char cmd_dir[PATH_MAX];
+    char timing_path[PATH_MAX];
+    char type_path[PATH_MAX];
+
+    snprintf(task_dir, sizeof(task_dir), "%s/%lu", tasks_root, (unsigned long)new_id);
+    snprintf(cmd_dir, sizeof(cmd_dir), "%s/cmd", task_dir);
+    snprintf(timing_path, sizeof(timing_path), "%s/timing", task_dir);
+    snprintf(type_path, sizeof(type_path), "%s/type", cmd_dir);
+
+    /* new_id doit créer un dossier neuf */
+    if (mkdir(task_dir, 0777) < 0) return -1;
+    if (mkdir(cmd_dir, 0777) < 0) { rm_rf(task_dir); return -1; }
+
+    /* timing */
+    int fd = open(timing_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { rm_rf(task_dir); return -1; }
+    if (write_timing(fd, ti) < 0) { close(fd); rm_rf(task_dir); return -1; }
+    close(fd);
+
+    /* cmd/type = SQ */
+    fd = open(type_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { rm_rf(task_dir); return -1; }
+    write_uint16(fd, TYPE_SEQUENCE);
+    close(fd);
+
+    /* cmd/0..cmd/n-1 + copie des anciens cmd */
+    for (uint32_t i = 0; i < n; i++) {
+        char dst_sub[PATH_MAX];
+        char src_cmd[PATH_MAX];
+
+        snprintf(dst_sub, sizeof(dst_sub), "%s/%u", cmd_dir, i);
+        snprintf(src_cmd, sizeof(src_cmd), "%s/%lu/cmd", tasks_root, (unsigned long)ids[i]);
+
+        if (mkdir(dst_sub, 0777) < 0) { rm_rf(task_dir); return -1; }
+        if (copy_dir_contents(src_cmd, dst_sub) < 0) { rm_rf(task_dir); return -1; }
+    }
 
     return 0;
 }
