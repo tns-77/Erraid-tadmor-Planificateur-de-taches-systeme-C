@@ -33,5 +33,22 @@ task *make_task(uint64_t id, command *cmd, timing *timing);
  */
 void free_task(task *t);
 
+/**
+ * serialize_task - Sérialise une tâche vers un descripteur de fichier
+ *
+ * @param fd   : descripteur de fichier ouvert en écriture
+ * @param t    : pointeur vers la task à sérialiser
+ *
+ * Cette fonction écrit les champs de la structure task dans l'ordre :
+ *   1. id       (uint64_t)
+ *   2. cmd      (via serialize_command)
+ *   3. timing   (via write_timing)
+ *
+ * Retour :
+ *   0  : succès
+ *  -1  : erreur (malloc ou écriture)
+ */
+int serialize_task(int fd, const task *t);
+
 
 #endif
