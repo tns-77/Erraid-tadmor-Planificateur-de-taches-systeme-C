@@ -260,7 +260,6 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
 
     snprintf(request_pipe, sizeof(request_pipe), "%s/%s", pipes_dir, "erraid-request-pipe");
     snprintf(reply_pipe, sizeof(reply_pipe), "%s/%s", pipes_dir, "erraid-reply-pipe");
-    mkdir(pipes_dir, 0755);
 
     if (mkfifo(request_pipe, 0666) < 0 && errno != EEXIST) {
         perror("mkfifo request_pipe");
