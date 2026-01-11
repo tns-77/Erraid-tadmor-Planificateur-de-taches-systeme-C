@@ -622,7 +622,7 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             // tache inexistante 
             if (!t) {
                 write_uint16(rep_fd, ANSTYPE_ER);
-                write_uint16(rep_fd, 0x4E46); // 'NF'
+                write_uint16(rep_fd, ERRCODE_NF); 
                 break;
             }
 
@@ -645,7 +645,9 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             // tache inexistante 
             if (!t) {
                 write_uint16(rep_fd, ANSTYPE_ER);
-                write_uint16(rep_fd, 0x4E46); // 'NF'
+                write_uint16(rep_fd, ERRCODE_NF); // 'NF'
+                fprintf(stderr,"[ERREUR] La tâche n'existe pas\n");
+
                 break;
             }
             // Envoi du stderr de la dernière exécution 
@@ -709,7 +711,7 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
                 fprintf(stderr, "[ERREUR] CREATE: realloc\n");
                 free_task(t);
                 rm_rf(fullpath);
-
+        
                 write_uint16(rep_fd, ANSTYPE_ER);
                 write_uint16(rep_fd, ERRCODE_NF);
                 break;
@@ -729,6 +731,7 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             uint16_t ctype;
             uint32_t n;
             uint64_t *ids = NULL;
+            printf("[ERREUR] Requête COMBINE reçue\n");
 
             /* Lire TIMING */
             if (read_timing(req_fd, &ti) != 0) goto combine_nf;
@@ -815,6 +818,8 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             if (ids) free(ids);
             write_uint16(rep_fd, ANSTYPE_ER);
             write_uint16(rep_fd, ERRCODE_NF);
+            fprintf(stderr, "[ERREUR] Requête COMBINE a echoué\n");
+
             break;
         }
 
@@ -824,6 +829,7 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
                - supprimer le dossier tasks_root/<id> (rm_rf)
                - retirer la tâche de e->tasks
             */
+            printf("[DEBUG] Requête REMOVE reçue\n");
 
             task *t = NULL;
             for (size_t i = 0; i < e->count; i++) {
@@ -836,6 +842,8 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             if (!t) {
                 write_uint16(rep_fd, ANSTYPE_ER);
                 write_uint16(rep_fd, ERRCODE_NF); /* 'NF' */
+                fprintf(stderr,"[ERREUR] La tâche à REMOVE n'existe pas\n");
+
                 break;
             }
 
@@ -857,10 +865,11 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             break;
         }
         case OPCODE_TERMINATE:
+        printf("TERMINATE\n");
         write_uint16(rep_fd, ANSTYPE_OK);
         return 1;
         default:
-            printf("[DEBUG] Requête inconnue: 0x%X\n", req.opcode);
+            fprintf(stderr,"[ERREUR] Requête inconnue: 0x%X\n", req.opcode);
             break;
     }
     return 0;

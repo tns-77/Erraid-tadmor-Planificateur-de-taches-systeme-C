@@ -687,10 +687,8 @@ static void print_reply(uint16_t opcode, const reply *rep) {
 
         case OPCODE_CREATE:
         case OPCODE_COMBINE:
-            write_uint64(STDOUT_FILENO, rep->ok_data.tasks[0].id);
-            write(STDOUT_FILENO, "\n", 1);
-            break;
-
+         printf("%" PRIu64 "\n", rep->ok_data.tasks[0].id);
+        break;
         default:
             write(STDOUT_FILENO, "OK\n", 3);
             break;
@@ -777,31 +775,50 @@ static int send_request(uint16_t opcode, int req_fd, uint64_t taskid) {
  *   0  : succès
  *  -1  : erreur lors de l'écriture sur req_fd
  */
-static int send_request_full(uint16_t opcode , int req_fd , uint64_t taskid ,arguments *arguments ,  timing timing , uint16_t nb_tasks , uint64_t*taskids){
+static int send_request_full(uint16_t opcode, int req_fd, uint64_t taskid,
+                             arguments *arguments, timing timing,
+                             uint32_t nb_tasks, uint64_t *taskids,
+                             uint16_t combine_type)
+{
+    // LIST / TIMES / STDOUT / STDERR
+    if (opcode == OPCODE_LIST) {
+        write_uint16(req_fd, opcode);
+        return 0;
+    }
+    if (opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR || opcode == OPCODE_REMOVE) {
+        write_uint16(req_fd, opcode);
+        write_uint64(req_fd, taskid);
+        return 0;
+    }
 
-    if  ( opcode == (opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR || OPCODE_LIST ) ) {
-        send_request(opcode,req_fd,taskid);
+    // TERMINATE
+    if (opcode == OPCODE_TERMINATE) {
+        write_uint16(req_fd, opcode);
+        return 0;
     }
-    if ( opcode == OPCODE_REMOVE ) {
-        write_uint16(req_fd,opcode) ; 
-        write_uint64(req_fd,taskid) ;
+
+    // CREATE: opcode + timing + arguments
+    if (opcode == OPCODE_CREATE) {
+        write_uint16(req_fd, opcode);
+        write_timing(req_fd, &timing);
+        if (!arguments) return -1;
+        if (serialize_arguments(req_fd, arguments) < 0) return -1;
+        return 0;
     }
-    if ( opcode == OPCODE_TERMINATE ) {
-        write_uint16(req_fd,opcode) ;
-    }
-    if ( opcode == OPCODE_CREATE ) {
-        write_uint16(req_fd,opcode) ;
-        write_timing(req_fd,&timing) ;
-        serialize_arguments(req_fd,arguments) ;
-    }
-    if ( opcode == OPCODE_COMBINE ) {
-        write_uint16(req_fd,opcode) ;
-        write_timing(req_fd,&timing) ;
-        write_uint32(req_fd,nb_tasks) ;
-        for ( uint16_t i = 0 ; i < nb_tasks ; i++ ) {
-            write_uint64(req_fd,taskids[i]);
+
+    // COMBINE: opcode + timing + combine_type + n + ids
+    if (opcode == OPCODE_COMBINE) {
+        write_uint16(req_fd, opcode);
+        write_timing(req_fd, &timing);
+        write_uint16(req_fd, combine_type);
+        write_uint32(req_fd, nb_tasks);
+        for (uint32_t i = 0; i < nb_tasks; i++) {
+            write_uint64(req_fd, taskids[i]);
         }
+        return 0;
     }
+
+    return -1;
 }
 
 /**
@@ -823,151 +840,122 @@ static int send_request_full(uint16_t opcode , int req_fd , uint64_t taskid ,arg
  */
 static reply *read_reply(uint16_t opcode, int rep_fd) {
     reply *rep = calloc(1, sizeof(reply));
-    if(rep == NULL) {
-        perror("malloc");
+    if (!rep) {
+        perror("calloc");
         return NULL;
     }
 
     rep->anstype = read_uint16(rep_fd);
 
     if (rep->anstype == ANSTYPE_ER) {
-
         rep->err_data.errcode = read_uint16(rep_fd);
-
-        if (rep->err_data.errcode == ERRCODE_NF) {
-            fprintf(stderr, "tâche non trouvée\n");
-        } else if (rep->err_data.errcode == ERRCODE_NR) {
-            fprintf(stderr, "tâche jamais exécutée\n");
-        } else {
-            fprintf(stderr, "Erreur inconnue (code=0x%04x)\n", rep->err_data.errcode);
-        }
         return rep;
-    } else if (rep->anstype == ANSTYPE_OK) {
-        switch (opcode) {
-
-            case OPCODE_LIST: {                     // cas de la requête LIST
-                uint32_t n = read_uint32(rep_fd);
-                if(n > 0xFFFFFFFFu) {
-                    rep->anstype = ANSTYPE_ER;
-                    rep->err_data.errcode = 0xFFFF;
-                    free_reply(rep);
-                    return NULL;
-                }
-                rep->ok_data.nb_tasks = n;
-                rep->ok_data.tasks = malloc(n * sizeof(task));
-                if(rep->ok_data.tasks == NULL) {
-                    perror("malloc");
-                    rep->anstype = ANSTYPE_ER;
-                    rep->err_data.errcode = 0xFFFF;
-                    free_reply(rep);
-                    return NULL;
-                }
-                for(uint64_t i = 0; i < n; i++) {
-                    rep->ok_data.tasks[i].id = read_uint64(rep_fd);
-                    rep->ok_data.tasks[i].timing = malloc(sizeof(timing));
-                    if(rep->ok_data.tasks[i].timing == NULL) {
-                        perror("malloc");
-                        rep->anstype = ANSTYPE_ER;
-                        rep->err_data.errcode = 0xFFFF;
-                        free_reply(rep);
-                        return NULL;
-                    }
-                    if(read_timing(rep_fd, rep->ok_data.tasks[i].timing) < 0) {
-                        fprintf(stderr, "read_timing fail\n");
-                        rep->anstype = ANSTYPE_ER;
-                        rep->err_data.errcode = 0xFFFF;
-                        free_reply(rep);
-                        return NULL;
-                    }
-                    rep->ok_data.tasks[i].cmd = malloc(sizeof(command));
-                    if(rep->ok_data.tasks[i].cmd == NULL) {
-                        perror("malloc");
-                        rep->anstype = ANSTYPE_ER;
-                        rep->err_data.errcode = 0xFFFF;
-                        free_reply(rep);
-                        return NULL;
-                    }
-                    if (deserialize_command(rep_fd, rep->ok_data.tasks[i].cmd) < 0) {
-                        fprintf(stderr, "deserialize_command fail\n");
-                        rep->anstype = ANSTYPE_ER;
-                        rep->err_data.errcode = 0xFFFF;
-                        free_reply(rep);
-                        return NULL;
-                    }
-                }
-                break;
-            } 
-            
-            case OPCODE_TIMES: {                    // cas de la requête TIMES  
-                rep->ok_data.nb_runs = read_uint32(rep_fd);
-                uint32_t n = rep->ok_data.nb_runs;
-                rep->ok_data.runs = malloc(n * sizeof(task_run_wrapper));
-                if(rep->ok_data.runs == NULL) {
-                    perror("malloc");
-                    rep->anstype = ANSTYPE_ER;
-                    rep->err_data.errcode = 0xFFFF;
-                    free_reply(rep);
-                    return NULL;
-                }
-                for(uint32_t i = 0; i < n; i++) {
-                    rep->ok_data.runs[i].time = read_uint64(rep_fd);
-                    rep->ok_data.runs[i].exitcode = read_uint16(rep_fd);
-                }
-                break;
-            }
-                
-            case OPCODE_STDOUT:                    // cas de la requête STDOUT
-            case OPCODE_STDERR: {                  // cas de la requête STDERR
-                uint32_t length = read_uint32(rep_fd);
-                rep->ok_data.output.length = length;
-                rep->ok_data.output.data = NULL;
-                if(length > 0) {
-                    rep->ok_data.output.data = malloc(length);
-                    if(rep->ok_data.output.data == NULL) {
-                        perror("malloc");
-                        rep->anstype = ANSTYPE_ER;
-                        rep->err_data.errcode = 0xFFFF;
-                        free_reply(rep);
-                        return NULL;
-                    }
-                    uint32_t got = 0;
-                    while(got < length) {
-                        ssize_t r = read(rep_fd, rep->ok_data.output.data + got, length - got);
-                        if(r <= 0) {
-                            if(r < 0) {
-                                perror("read");
-                            }
-                            break;
-                        }
-                        got += (uint32_t)r;
-                    }
-                    rep->ok_data.output.length = got;
-                }
-                break;
-            }
-            case OPCODE_REMOVE:               // cas de la requête REMOVE  : que ok 
-            case OPCODE_TERMINATE:            // cas de la requête TERMINATE : que OK 
-            case OPCODE_CREATE:                // cas de la requête CREATE
-                rep->ok_data.tasks[0].id = read_uint64(rep_fd);
-                if (rep->ok_data.tasks[0].id == 0 ){
-                    perror("erreur lecture taskid") ;
-                    free_reply(rep) ;
-                    return NULL ; 
-
-                }     
-            case OPCODE_COMBINE:                // cas de la requête COMBINE
-                rep->ok_data.tasks[0].id = read_uint64(rep_fd);
-                if (rep->ok_data.tasks[0].id == 0 ){
-                    perror("erreur lecture taskid") ;
-                    free_reply(rep) ;
-                    return NULL ; 
-
-                }              
-            default : 
-                fprintf(stderr, "Opcode non géré\n");
-                break;
-        }
     }
+
+    if (rep->anstype != ANSTYPE_OK) {
+        // valeur inattendue, mais on renvoie quand même rep
+        return rep;
+    }
+
+    switch (opcode) {
+
+        case OPCODE_LIST: {
+            uint32_t n = read_uint32(rep_fd);
+            rep->ok_data.nb_tasks = n;
+
+            rep->ok_data.tasks = malloc(n * sizeof(task));
+            if (!rep->ok_data.tasks) {
+                free_reply(rep);
+                return NULL;
+            }
+
+            for (uint32_t i = 0; i < n; i++) {
+                rep->ok_data.tasks[i].id = read_uint64(rep_fd);
+
+                rep->ok_data.tasks[i].timing = malloc(sizeof(timing));
+                if (!rep->ok_data.tasks[i].timing) {
+                    free_reply(rep);
+                    return NULL;
+                }
+                if (read_timing(rep_fd, rep->ok_data.tasks[i].timing) < 0) {
+                    free_reply(rep);
+                    return NULL;
+                }
+
+                rep->ok_data.tasks[i].cmd = malloc(sizeof(command));
+                if (!rep->ok_data.tasks[i].cmd) {
+                    free_reply(rep);
+                    return NULL;
+                }
+                if (deserialize_command(rep_fd, rep->ok_data.tasks[i].cmd) < 0) {
+                    free_reply(rep);
+                    return NULL;
+                }
+            }
+            break;
+        }
+
+        case OPCODE_TIMES: {
+            uint32_t n = read_uint32(rep_fd);
+            rep->ok_data.nb_runs = n;
+
+            rep->ok_data.runs = malloc(n * sizeof(task_run_wrapper));
+            if (!rep->ok_data.runs) {
+                free_reply(rep);
+                return NULL;
+            }
+
+            for (uint32_t i = 0; i < n; i++) {
+                rep->ok_data.runs[i].time = (int64_t)read_uint64(rep_fd);
+                rep->ok_data.runs[i].exitcode = read_uint16(rep_fd);
+            }
+            break;
+        }
+
+        case OPCODE_STDOUT:
+        case OPCODE_STDERR: {
+            uint32_t length = read_uint32(rep_fd);
+            rep->ok_data.output.length = length;
+
+            if (length > 0) {
+                rep->ok_data.output.data = malloc(length);
+                if (!rep->ok_data.output.data) {
+                    free_reply(rep);
+                    return NULL;
+                }
+
+                uint32_t got = 0;
+                while (got < length) {
+                    ssize_t r = read(rep_fd, rep->ok_data.output.data + got, length - got);
+                    if (r <= 0) break;
+                    got += (uint32_t)r;
+                }
+                rep->ok_data.output.length = got;
+            }
+            break;
+        }
+
+        case OPCODE_REMOVE:
+        case OPCODE_TERMINATE:
+            break;
+
+        case OPCODE_CREATE:
+        case OPCODE_COMBINE: {
+            rep->ok_data.nb_tasks = 1;
+            rep->ok_data.tasks = calloc(1, sizeof(task));
+            if (!rep->ok_data.tasks) {
+                free(rep);
+                return NULL;
+            }
+            rep->ok_data.tasks[0].id = read_uint64(rep_fd);
+            break;
+        }
+
+        default:
+            // rien à lire
+            break;
+    }
+
     return rep;
 }
 
@@ -1413,25 +1401,20 @@ int main(int argc, char *argv[]) {
         return -1;
     }
 
-    int sr = 0;
-    if (opcode == OPCODE_LIST || opcode == OPCODE_TIMES || opcode == OPCODE_STDOUT || opcode == OPCODE_STDERR) {
-        sr = send_request(opcode, req_fd, taskid);
+    int sr = send_request_full(opcode, req_fd, taskid,
+                           (mode == 7 ? &a : NULL),
+                           t,
+                           (mode == 8 || mode == 9 || mode == 10) ? (uint32_t)nb_tasks_u16 : 0,
+                           (mode == 8 || mode == 9 || mode == 10) ? ids : NULL,
+                           combine_type);
+
         if (sr < 0) {
-            fprintf(stderr, "send_request fail\n");
+            fprintf(stderr, "send_request_full fail\n");
             close(req_fd); close(rep_fd);
             free_arguments_local(&a);
             free(ids);
             return 1;
         }
-    } else {
-        // REMOVE / TERMINATE / CREATE / COMBINE
-        // ne pas utiliser la valeur de retour (send_request_full ne retourne pas forcément)
-        send_request_full(opcode, req_fd, taskid,
-                          (mode == 7 ? &a : NULL),
-                          t,
-                          (mode == 8 || mode == 9 || mode == 10) ? nb_tasks_u16 : 0,
-                          (mode == 8 || mode == 9 || mode == 10) ? ids : NULL);
-    }
 
     int exit_code = 0;
     reply *rep = read_reply(opcode, rep_fd);
