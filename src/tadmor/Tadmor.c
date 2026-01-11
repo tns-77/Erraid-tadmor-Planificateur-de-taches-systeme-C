@@ -22,8 +22,8 @@
 */
 static void usage(const char *prog) {
     fprintf(stderr,
-        "Usage:\n  %s [-p PIPES_DIR] -l\n  %s [-p PIPES_DIR] -x TASKID\n  %s [-p PIPES_DIR] -o TASKID\n  %s [-p PIPES_DIR] -e TASKID\n",
-        prog, prog, prog, prog);
+        "Usage:\n  %s [-P PIPES_DIR] -l\n  %s [-P PIPES_DIR] -x TASKID\n  %s [-P PIPES_DIR] -o TASKID\n  %s [-P PIPES_DIR] -e TASKID\n %s [-P PIPES_DIR] -r TASKID\n %s [-P PIPES_DIR] -q\n %s [-P PIPES_DIR] [-n | -m MIN -H HOUR -d DAY] -c CMD [ARGS...]\n %s [-P PIPES_DIR] [-n | -m MIN -H HOUR -d DAY] (-s|-p|-i) ID1 ID2 [ID3...]\n",
+        prog, prog, prog, prog, prog, prog, prog, prog);
 }
 
 
@@ -1005,13 +1005,22 @@ static reply *read_reply(uint16_t opcode, int rep_fd) {
 int main(int argc, char *argv[]) {
     const char *pipes_dir = NULL;
     int opt;
-    int mode = 0; // 1=list, 2=times, 3=stdout, 4=stderr
+    int mode = 0; // 1=list, 2=times, 3=stdout, 4=stderr, 4=
     uint16_t opcode = 0;
     uint64_t taskid = 0;
+    int has_timing = 1;          // par défaut: timing activé
+    int have_m = 0;
+    int have_H = 0;
+    int have_d = 0;
+    char *m_str = NULL;          // ex "0,15,30" ou "*" ou "-" selon votre spec
+    char *H_str = NULL;          // ex "8-18"
+    char *d_str = NULL;          // ex "1-5" (ou 0-6)
+    uint16_t combine_type = 0;   // TYPE_SEQUENCE / TYPE_PIPELINE / TYPE_IF
 
-    while ((opt = getopt(argc, argv, "p:lx:o:e:")) != -1) {
+    // -P pipes_dir ; -p = combine pipeline
+    while ((opt = getopt(argc, argv, "P:lx:o:e:r:qcspinqm:H:d:")) != -1) {
         switch (opt) {
-            case 'p':
+            case 'P':
                 pipes_dir = optarg;
                 break;
             case 'l':
@@ -1049,15 +1058,136 @@ int main(int argc, char *argv[]) {
                 taskid = strtoull(optarg, NULL, 10);
                 opcode = OPCODE_STDERR;
                 break;
+            
+            case 'r':
+                if (mode != 0 || opcode != 0) { usage(argv[0]); return 1; }
+                mode = 5; taskid = strtoull(optarg, NULL, 10); opcode = OPCODE_REMOVE;
+                break;
+
+            case 'q':
+                if (mode != 0 || opcode != 0) { usage(argv[0]); return 1; }
+                mode = 6; opcode = OPCODE_TERMINATE;
+                break;
+
+            case 'c':
+                if (mode != 0 || opcode != 0) { usage(argv[0]); return 1; }
+                mode = 7; opcode = OPCODE_CREATE;
+                break;
+
+            case 's':
+                if (mode != 0 || opcode != 0) { usage(argv[0]); return 1; }
+                mode = 8; opcode = OPCODE_COMBINE;
+                combine_type = TYPE_SEQUENCE;
+                break;
+
+            case 'p':
+                if (mode != 0 || opcode != 0) { usage(argv[0]); return 1; }
+                mode = 9; opcode = OPCODE_COMBINE;
+                combine_type = TYPE_PIPELINE;
+                break;
+
+            case 'i':
+                if (mode != 0 || opcode != 0) { usage(argv[0]); return 1; }
+                mode = 10; opcode = OPCODE_COMBINE;
+                combine_type = TYPE_IF;
+                break;
+
+            /* options timing */
+            case 'n':
+                has_timing = 0;
+                break;
+
+            case 'm':
+                have_m = 1;
+                m_str = optarg;
+                break;
+
+            case 'H':
+                have_H = 1;
+                H_str = optarg;
+                break;
+
+            case 'd':
+                have_d = 1;
+                d_str = optarg;
+                break;
+
             default:
                 usage(argv[0]);
-                return -1;
+                return 1;
         }
     }
 
     if (mode == 0 || opcode == 0) {
         usage(argv[0]);
         return -1;
+    }
+
+    int argc_rem = argc - optind;
+    char **rest = argv + optind;
+    char **cmd_argv = NULL;
+    int cmd_argc = 0;
+    uint64_t *ids = NULL;
+    int nb_ids = 0;
+
+    if (mode == 1 || mode == 2 || mode == 3 || mode == 4 || mode == 5 || mode == 6) {
+        if (argc_rem != 0) {
+            fprintf(stderr, "Arguments en trop.\n");
+            usage(argv[0]);
+            return 1;
+        }
+    }
+
+    if (mode == 7) { // CREATE
+        if (argc_rem < 1) {
+            fprintf(stderr, "CREATE: il manque CMD\n");
+            usage(argv[0]);
+            return 1;
+        }
+        cmd_argv = rest;
+        cmd_argc = argc_rem;
+    }
+
+    if (mode == 8 || mode == 9 || mode == 10) { // COMBINE
+        if (argc_rem < 2) {
+            fprintf(stderr, "COMBINE: il faut au moins 2 IDs\n");
+            usage(argv[0]);
+            return 1;
+        }
+
+        if (combine_type == TYPE_IF && argc_rem > 3) {
+            fprintf(stderr, "COMBINE IF: maximum 3 IDs (cond then [else])\n");
+            return 1;
+        }
+
+        ids = calloc(argc_rem, sizeof(uint64_t));
+        if (!ids) { 
+            perror("calloc"); 
+            return 1; 
+        }
+
+        for (int i = 0; i < argc_rem; i++) {
+            char *end = NULL;
+            unsigned long long v = strtoull(rest[i], &end, 10);
+            if (!rest[i][0] || (end && *end != '\0')) {
+                fprintf(stderr, "ID invalide: %s\n", rest[i]);
+                free(ids);
+                return 1;
+            }
+            ids[i] = (uint64_t)v;
+        }
+
+        nb_ids = argc_rem;
+    }
+
+    if (!has_timing && (have_m || have_H || have_d)) {
+        fprintf(stderr, "Option -n incompatible avec -m/-H/-d\n");
+        return 1;
+    }
+
+    if ((have_m || have_H || have_d || !has_timing) && !(mode == 7 || mode == 8 || mode == 9 || mode == 10)) {
+        fprintf(stderr, "Options timing uniquement avec -c ou (-s|-p|-i)\n");
+        return 1;
     }
 
     char default_pipes_dir[PATH_MAX];
@@ -1099,6 +1229,8 @@ int main(int argc, char *argv[]) {
 
     close(req_fd);
     close(rep_fd);
+
+    free(ids);
 
     return exit_code;
 }
