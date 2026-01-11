@@ -45,8 +45,9 @@
 #include <sys/select.h>  // pour select(), fd_set, FD_ZERO, FD_SET
 #include <sys/time.h>    
 
-static void handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
-
+static int handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
+static int rm_rf(const char *path);
+static void remove_task_from_memory(erraid *e, uint64_t taskid);
 erraid *erraid_create() {
     erraid *e = calloc(1, sizeof(erraid));
     if (!e) {
@@ -306,7 +307,9 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
         }
 
         if (r > 0 && FD_ISSET(req_fd, &rfds)) {
-                handle_request(req_fd, rep_fd, e,tasks_root);
+                int stop =handle_request(req_fd, rep_fd, e,tasks_root);
+                if (stop) break;
+
         }
        
         /* --- Fin gestion des requêtes --- */
@@ -454,19 +457,19 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
  * rep_fd : descripteur du pipe de réponse
  */
  
-void handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
+static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
     uint16_t opcode;
     ssize_t r = read(req_fd, &opcode, sizeof(opcode));
 
     if (r < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return; // pas de requête
+            return 0; // pas de requête
         perror("read opcode");
-        return;
+        return 0;
     }
 
     if (r != sizeof(opcode)) {
-        return; // lecture partielle → on ignore
+        return 0; // lecture partielle → on ignore
     }
 
     request req;
@@ -474,11 +477,11 @@ void handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
     req.taskid = 0;
 
     if (req.opcode == OPCODE_TIMES ||
-        req.opcode == OPCODE_STDOUT ||
-        req.opcode == OPCODE_STDERR) {
-
-        req.taskid = read_uint64(req_fd);
-    }  
+    req.opcode == OPCODE_STDOUT ||
+    req.opcode == OPCODE_STDERR ||
+    req.opcode == OPCODE_REMOVE) {
+    req.taskid = read_uint64(req_fd);
+}
         switch(req.opcode) {
 
         case OPCODE_LIST:
@@ -499,13 +502,13 @@ void handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
                 // TIMING
                 if (write_timing(rep_fd, t->timing) < 0) {
                     fprintf(stderr, "[ERREUR] serialize_timing\n");
-                    return;
+                    return 0;
                 }
             
                 // COMMAND
                 if (serialize_command(rep_fd, t->cmd) < 0) {
                     fprintf(stderr, "[ERREUR] serialize_command\n");
-                    return;
+                    return 0;
                 }
             } 
             break;
@@ -610,16 +613,125 @@ void handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
             send_output_file_or_error(rep_fd, req.taskid, "stderr",tasks_root);
             break;
         }
-       
-            
+        case OPCODE_REMOVE: {
+            /* Explication :
+               - vérifier que la tâche existe (sinon ER NF)
+               - supprimer le dossier tasks_root/<id> (rm_rf)
+               - retirer la tâche de e->tasks
+            */
 
+            task *t = NULL;
+            for (size_t i = 0; i < e->count; i++) {
+                if (e->tasks[i] && e->tasks[i]->id == req.taskid) {
+                    t = e->tasks[i];
+                    break;
+                }
+            }
 
+            if (!t) {
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, ERRCODE_NF); /* 'NF' */
+                break;
+            }
+
+            char dirpath[PATH_MAX];
+            snprintf(dirpath, sizeof(dirpath), "%s/%lu",
+                     tasks_root, (unsigned long)req.taskid);
+
+            if (rm_rf(dirpath) < 0) {
+                perror("rm_rf");
+                /* Protocole : seule erreur possible ici = NF (même si c'est une erreur IO en vrai) */
+                write_uint16(rep_fd, ANSTYPE_ER);
+                write_uint16(rep_fd, ERRCODE_NF);
+                break;
+            }
+
+            remove_task_from_memory(e, req.taskid);
+
+            write_uint16(rep_fd, ANSTYPE_OK);
+            break;
+        }
+        case OPCODE_TERMINATE:
+        write_uint16(rep_fd, ANSTYPE_OK);
+        return 1;
         default:
             printf("[DEBUG] Requête inconnue: 0x%X\n", req.opcode);
             break;
     }
+    return 0;
 
 }
+
+
+//supprime récursivement un répertoire et son contenu 
+static int rm_rf(const char *path)
+{
+    DIR *d = opendir(path);
+    if (!d) {
+        /* si le dossier n'existe déjà plus, on considère que c'est OK */
+        if (errno == ENOENT) return 0;
+        return -1;
+    }
+
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+            continue;
+
+        char child[PATH_MAX];
+        snprintf(child, sizeof(child), "%s/%s", path, ent->d_name);
+
+        struct stat st;
+        if (lstat(child, &st) < 0) {
+            closedir(d);
+            return -1;
+        }
+
+        if (S_ISDIR(st.st_mode)) {
+            /* si c'est un dossier, on descend récursivement */
+            if (rm_rf(child) < 0) {
+                closedir(d);
+                return -1;
+            }
+        } else {
+            /* sinon c'est un fichier (ou lien), on unlink */
+            if (unlink(child) < 0) {
+                closedir(d);
+                return -1;
+            }
+        }
+    }
+
+    closedir(d);
+
+    /* maintenant que le dossier est vide, on peut le supprimer */
+    if (rmdir(path) < 0)
+        return -1;
+
+    return 0;
+}
+
+
+
+static void remove_task_from_memory(erraid *e, uint64_t taskid)
+{
+    if (!e || !e->tasks || e->count == 0) return;
+
+    for (size_t i = 0; i < e->count; i++) {
+        if (e->tasks[i] && e->tasks[i]->id == taskid) {
+            /* libérer la tâche */
+            free_task(e->tasks[i]);
+
+            /* remplacer par la dernière pour éviter de décaler tout le tableau */
+            e->tasks[i] = e->tasks[e->count - 1];
+            e->tasks[e->count - 1] = NULL;
+            e->count--;
+            return;
+        }
+    }
+}
+
+
  
 
 
