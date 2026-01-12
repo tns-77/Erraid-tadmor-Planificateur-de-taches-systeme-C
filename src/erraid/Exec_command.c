@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
-
+static void exec_simple_no_fork(const command *cmd);
 static int exitcode_from_status(int status) {
     if (WIFEXITED(status)) {
         return (uint16_t)WEXITSTATUS(status);
@@ -177,21 +177,19 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
         }
 
         case TYPE_PIPELINE: {
-            int n = cmd->nb_cmds;
+            int n = (int)cmd->nb_cmds;
             if (n < 2) {
                 fprintf(stderr, "Pipeline doit avoir au moins 2 commandes\n");
                 errno = EINVAL;
                 return -1;
             }
-        
-            int pipes[n-1][2];   // N-1 pipes
-            pid_t pids[n];    //  N PIDs des processus fils à stocker pour waitpid
-        
-            // Création des pipes
+
+            int pipes[n-1][2];
+            pid_t pids[n];
+
             for (int i = 0; i < n-1; i++) {
                 if (pipe(pipes[i]) < 0) {
                     perror("pipe");
-                    // fermer tous les pipes déjà ouverts en cas d'échec pour éviter les fuites 
                     for (int j = 0; j < i; j++) {
                         close(pipes[j][0]);
                         close(pipes[j][1]);
@@ -199,90 +197,90 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
                     return -1;
                 }
             }
-        
-            // Forker les processus
+
             for (int i = 0; i < n; i++) {
                 pid_t pid = fork();
                 if (pid < 0) {
                     perror("fork");
-                    // fermer tous les pipes
                     for (int j = 0; j < n-1; j++) {
                         close(pipes[j][0]);
                         close(pipes[j][1]);
                     }
                     return -1;
                 }
-            
-                if (pid == 0) { // processus fils
-                    // redirection stdin
+
+                if (pid == 0) {
+                    /* stdin */
                     if (i > 0) {
                         if (dup2(pipes[i-1][0], STDIN_FILENO) < 0) {
                             perror("dup2 stdin");
-                            _exit(0xFFFF);
+                            _exit(0xFF);
                         }
                     }
-                
-                    // redirection stdout
+
+                    /* stdout */
                     if (i < n-1) {
                         if (dup2(pipes[i][1], STDOUT_FILENO) < 0) {
                             perror("dup2 stdout");
-                            _exit(0xFFFF);
+                            _exit(0xFF);
                         }
                     } else if (fd_out >= 0) {
-                        // dernier processus → redirige vers fd_out si fourni
                         if (dup2(fd_out, STDOUT_FILENO) < 0) {
                             perror("dup2 fd_out");
-                            _exit(0xFFFF);
+                            _exit(0xFF);
                         }
                     }
-                
-                    // rediriger stderr si fourni
+
+                    /* stderr */
                     if (fd_err >= 0) {
                         if (dup2(fd_err, STDERR_FILENO) < 0) {
                             perror("dup2 fd_err");
-                            _exit(0xFFFF);
+                            _exit(0xFF);
                         }
                     }
-                
-                    // fermer tous les pipes dans le fils
+
+                    /* fermer pipes */
                     for (int j = 0; j < n-1; j++) {
                         close(pipes[j][0]);
                         close(pipes[j][1]);
                     }
-                
-                    // exécuter la commande
-                    if (cmd->cmds[i].type == TYPE_SIMPLE) {
-                        int ret = run_simple_with_fds(&cmd->cmds[i], -1, -1);
-                        _exit(ret >= 0 ? ret : 0xFFFF);
-                    } else {
-                        // pour l'instant, on ne supporte que les simples dans la pipeline
+
+                    /* important: fermer fd_out/fd_err dans le fils si ouverts */
+                    if (fd_out >= 0) close(fd_out);
+                    if (fd_err >= 0) close(fd_err);
+
+                    /* exécuter la sous-commande (simple seulement) */
+                    if (cmd->cmds[i].type != TYPE_SIMPLE) {
                         fprintf(stderr, "Pipeline : sous-commande non simple\n");
-                        _exit(0xFFFF);
+                        _exit(0xFF);
                     }
-                } else {
-                    // processus père
-                    pids[i] = pid;
+
+                    exec_simple_no_fork(&cmd->cmds[i]);
+                    _exit(127);
                 }
+
+                pids[i] = pid;
             }
-        
-            // fermer tous les pipes dans le père
+
+            /* père: fermer les pipes */
             for (int i = 0; i < n-1; i++) {
                 close(pipes[i][0]);
                 close(pipes[i][1]);
             }
-        
-            // attendre tous les fils et récupérer le code du dernier
-            int last_status = -1;
+
+            /* attendre tous les fils, et récupérer le code du dernier */
+            int last_status = 0xFFFF;
             for (int i = 0; i < n; i++) {
                 int status;
                 if (waitpid(pids[i], &status, 0) < 0) {
                     perror("waitpid");
-                } else if (i == n-1) {
-                    if (WIFEXITED(status)) last_status = WEXITSTATUS(status);
-                    else last_status = 0xFFFF; // pas un exit normal
+                }
+                if (pids[i] == pids[n-1]) {
+                    if (WIFEXITED(status)) last_status = (uint16_t)WEXITSTATUS(status);
+                    else last_status = 0xFFFF;
                 }
             }
-        
+
             return last_status;
         }
 
@@ -327,8 +325,6 @@ static int run_complex_with_fds(const command *cmd, int fd_out, int fd_err)
  *  - exécute toutes les sous-commandes, même si certaines échouent
  *  - retourne le code de retour de la dernière sous-commande exécutée
  *
- * Pour TYPE_PIPELINE / TYPE_IF :
- *  - actuellement non implémenté → retourne -1 et met errno = ENOSYS
  */
 int run_command_if_complexe(const command *cmd,
                             const char *stdout_path,
@@ -370,6 +366,31 @@ int run_command_if_complexe(const command *cmd,
     if (fd_err >= 0) close(fd_err);
 
     return ret;
+}
+static void exec_simple_no_fork(const command *cmd)
+{
+    if (!cmd || cmd->type != TYPE_SIMPLE) {
+        _exit(0xFF);
+    }
+
+    const arguments *args = &cmd->args;
+    if (args->argc == 0 || !args->argv || !args->argv[0] || !args->argv[0]->data) {
+        _exit(0xFF);
+    }
+
+    char **argv = calloc(args->argc + 1, sizeof(char *));
+    if (!argv) _exit(0xFF);
+
+    for (uint32_t i = 0; i < args->argc; i++) {
+        argv[i] = (args->argv[i] && args->argv[i]->data) ? (char*)args->argv[i]->data : NULL;
+    }
+    argv[args->argc] = NULL;
+
+    execvp(argv[0], argv);
+
+    /* si on est là -> exec a échoué */
+    perror("execvp");
+    _exit(127);
 }
 
 
