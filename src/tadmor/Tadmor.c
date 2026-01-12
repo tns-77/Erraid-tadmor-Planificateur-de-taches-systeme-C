@@ -1031,51 +1031,57 @@ static int parse_list_ranges(const char *s, int max, uint64_t *out_bits) {
     return 0;
 }
 
-static int build_timing_from_flags(int has_timing, int have_m, const char *m_str, int have_H, const char *H_str, int have_d, const char *d_str, timing *out_t) {
-    if (!out_t) {
-        return -1;
-    }
+static int build_timing_from_flags(
+    int has_timing,
+    int have_m, const char *m_str,
+    int have_H, const char *H_str,
+    int have_d, const char *d_str,
+    timing *out_t
+) {
+    if (!out_t) return -1;
     memset(out_t, 0, sizeof(*out_t));
 
     if (!has_timing) {
-        // "no timing" => 0 partout
+        // "no timing" => 0 partout (à toi de voir si c'est bien la spec)
         out_t->minutes = 0;
         out_t->hours = 0;
         out_t->daysOfWeek = 0;
         return 0;
     }
 
-    // si l'utilisateur a donné au moins un champ, il faut les 3
-    if (have_m || have_H || have_d) {
-        if (!(have_m && have_H && have_d)) {
-            fprintf(stderr, "Timing incomplet: il faut -m -H -d ensemble (ou rien, ou -n)\n");
-            return -1;
-        }
-
-        uint64_t mb=0, Hb=0, db=0;
-        if (parse_list_ranges(m_str, 60, &mb) < 0) {
-            fprintf(stderr, "Bad -m\n"); 
-            return -1; 
-        }
-        if (parse_list_ranges(H_str, 24, &Hb) < 0) {
-            fprintf(stderr, "Bad -H\n");
-            return -1;
-        }
-        if (parse_list_ranges(d_str,  7, &db) < 0) {
-            fprintf(stderr, "Bad -d\n");
-            return -1;
-        }
-
-        out_t->minutes = mb;               // uint64_t (bits 0..59)
-        out_t->hours = (uint32_t)Hb;       // bits 0..23
-        out_t->daysOfWeek = (uint8_t)db;   // bits 0..6
-        return 0;
-    }
-
-    // défaut: "*" partout
+    // Par défaut: "*" partout
     out_t->minutes = (1ULL << 60) - 1ULL;
     out_t->hours = (1U << 24) - 1U;
     out_t->daysOfWeek = 0x7F;
+
+    // Si l'utilisateur fournit un champ, on remplace uniquement ce champ
+    if (have_m) {
+        uint64_t mb = 0;
+        if (!m_str || parse_list_ranges(m_str, 60, &mb) < 0) {
+            fprintf(stderr, "Bad -m\n");
+            return -1;
+        }
+        out_t->minutes = mb;
+    }
+
+    if (have_H) {
+        uint64_t Hb = 0;
+        if (!H_str || parse_list_ranges(H_str, 24, &Hb) < 0) {
+            fprintf(stderr, "Bad -H\n");
+            return -1;
+        }
+        out_t->hours = (uint32_t)Hb;
+    }
+
+    if (have_d) {
+        uint64_t db = 0;
+        if (!d_str || parse_list_ranges(d_str, 7, &db) < 0) {
+            fprintf(stderr, "Bad -d\n");
+            return -1;
+        }
+        out_t->daysOfWeek = (uint8_t)db;
+    }
+
     return 0;
 }
 
@@ -1355,10 +1361,10 @@ int main(int argc, char *argv[]) {
     }
 
     if (!has_timing && (have_m || have_H || have_d)) {
-        fprintf(stderr, "Option -n incompatible avec -m/-H/-d\n");
-        free(ids);
-        return 1;
-    }
+            fprintf(stderr, "Option -n incompatible avec -m/-H/-d\n");
+            free(ids);
+            return 1;
+        }
 
     if ((have_m || have_H || have_d || !has_timing) && !(mode == 7 || mode == 8 || mode == 9 || mode == 10)) {
         fprintf(stderr, "Options timing uniquement avec -c ou (-s|-p|-i)\n");
@@ -1418,7 +1424,7 @@ int main(int argc, char *argv[]) {
 
         if (sr < 0) {
             fprintf(stderr, "send_request_full fail\n");
-            close(req_fd); close(rep_fd);
+            close(req_fd);
             free_arguments_local(&a);
             free(ids);
             return 1;
