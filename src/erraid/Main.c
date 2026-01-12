@@ -4,6 +4,7 @@
 #include <linux/limits.h>
 #include <unistd.h>
 #include <pwd.h>
+#include <signal.h>
 
 #include "Erraid.h"
 #include <bits/getopt_core.h>
@@ -34,6 +35,11 @@ static void usage(const char *prog) {
             "  -P PIPES_DIR   : répertoire des tubes (défaut RUN_DIR/pipes)\n",
             prog);
 }
+
+ 
+
+
+
 /**
  * Fonction principale du démon Erraid.
  *

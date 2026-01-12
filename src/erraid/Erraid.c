@@ -77,7 +77,10 @@ static int create_task_if_on_disk(const char *tasks_root,
 static int copy_dir_contents(const char *src_dir, const char *dst_dir);
 
 static uint64_t g_next_taskid = 1;
-
+/**
+ * Crée une instance vide du démon Erraid.
+ * Retourne un pointeur vers l’instance allouée, ou NULL en cas d’erreur.
+ */
 erraid *erraid_create() {
     erraid *e = calloc(1, sizeof(erraid));
     if (!e) {
@@ -89,7 +92,9 @@ erraid *erraid_create() {
     e->count = 0;
     return e;
 }
-
+/**
+ * Libère toute la mémoire associée à une instance Erraid.
+ */
 void erraid_free(erraid *e) {
     if (!e) return;
 
@@ -149,7 +154,14 @@ task *load_single_task(const char *task_dir, uint64_t id) {
     return t;
 }
 
-
+/**
+ * Charge toutes les tâches depuis l’arborescence tasks/
+ * située dans tasks_root.
+ *
+ * Remplit le tableau e->tasks et met à jour e->count.
+ *
+ * Retourne 0 si OK, -1 en cas d’erreur.
+ */
 int erraid_load_tasks(erraid *e, const char *tasks_root) {
     if (!e || !tasks_root) return -1;
 
@@ -206,6 +218,11 @@ int erraid_load_tasks(erraid *e, const char *tasks_root) {
     closedir(d);
     return 0;
 }
+/**
+ * Vérifie si le timing t correspond au temps actuel now.
+ *
+ * Retourne 1 si le timing correspond, 0 sinon.
+ */
 int timing_matches_now(const timing *t, const struct tm *now) {
     if (!t || !now) return 0;
 
@@ -266,7 +283,16 @@ static int append_time_exitcode(const char *tasks_root,
 
     return 0;
 }
-
+/**
+ * Lance le démon Erraid.
+ *
+ * - e          : instance Erraid initialisée
+ * - tasks_root : chemin vers le dossier "tasks/"
+ * - pipes_dir  : chemin vers le dossier des pipes nommés
+ * - foreground : si non nul, ne pas se détacher (mode premier plan)
+ *
+ * Retourne 0 en cas de succès, une valeur non nulle en cas d’erreur.
+ */
 int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foreground) {
     if (!foreground) {
         if (daemonize() < 0) {
@@ -1032,7 +1058,19 @@ static int daemonize(void){
 }
 
 
-
+/*
+ * Crée sur le disque une tâche simple (TYPE_SIMPLE) avec l'ID donné,
+ * le timing et les arguments fournis.
+ *
+ * Structure des dossiers/fichiers créés :
+ * tasks_root/<id>/
+ *   timing          (timing sérialisé)
+ *   cmd/
+ *     type         (uint16 TYPE_SIMPLE)
+ *     argv         (arguments sérialisés)
+ *
+ * Retourne 0 si OK, -1 en cas d'erreur.
+ */
 static int create_task_simple_on_disk(const char *tasks_root,uint64_t id,const timing *ti,const arguments *args){
     if (!tasks_root || !ti || !args) return -1;
 
@@ -1158,9 +1196,11 @@ static int mkdir_p(const char *path, mode_t mode)
 
 
 
-//MÉTHODE UTILITAIRE COMBINE
 
 
+/* Recherche une tâche par son ID dans erraid e.
+ * Retourne un pointeur vers la tâche si trouvée, NULL sinon.
+ */
 static task *find_task_by_id(const erraid *e, uint64_t id)
 {
     if (!e || !e->tasks) return NULL;
@@ -1169,7 +1209,10 @@ static task *find_task_by_id(const erraid *e, uint64_t id)
     }
     return NULL;
 }
-
+/**
+ * Copie un fichier source vers une destination.
+ * Retourne 0 si OK, -1 en cas d'erreur.
+ */
 static int copy_file_fd(const char *src, const char *dst)
 {
     int in = open(src, O_RDONLY);
@@ -1238,7 +1281,21 @@ static int copy_dir_contents(const char *src_dir, const char *dst_dir)
     closedir(d);
     return 0;
 }
-
+/* Crée sur le disque une tâche de type SEQUENCE avec l'ID donné,
+ * le timing et les IDs des sous-tâches fournies.
+ *
+ * Structure des dossiers/fichiers créés :
+ * tasks_root/<new_id>/
+ *   timing          (timing sérialisé)
+ *   cmd/
+ *     type         (uint16 TYPE_SEQUENCE)
+ *     0/          (copie du cmd de la tâche ids[0])
+ *     1/          (copie du cmd de la tâche ids[1])
+ *     ...
+ *     n-1/        (copie du cmd de la tâche ids[n-1])
+ *
+ * Retourne 0 si OK, -1 en cas d'erreur.
+ */
 static int create_task_sequence_on_disk(const char *tasks_root,
                                         uint64_t new_id,
                                         const timing *ti,
@@ -1285,7 +1342,21 @@ static int create_task_sequence_on_disk(const char *tasks_root,
     return 0;
 }
 
-
+/* Crée sur le disque une tâche de type SEQUENCE avec l'ID donné,
+ * le timing et les IDs des sous-tâches fournies.
+ *
+ * Structure des dossiers/fichiers créés :
+ * tasks_root/<new_id>/
+ *   timing          (timing sérialisé)
+ *   cmd/
+ *     type         (uint16 TYPE_SEQUENCE)
+ *     0/          (copie du cmd de la tâche ids[0])
+ *     1/          (copie du cmd de la tâche ids[1])
+ *     ...
+ *     n-1/        (copie du cmd de la tâche ids[n-1])
+ *
+ * Retourne 0 si OK, -1 en cas d'erreur.
+ */
 static int create_task_pipeline_on_disk(const char *tasks_root,
                                         uint64_t new_id,
                                         const timing *ti,
@@ -1328,7 +1399,20 @@ static int create_task_pipeline_on_disk(const char *tasks_root,
 
     return 0;
 }
-
+/* Crée sur le disque une tâche de type IF avec l'ID donné,
+ * le timing et les IDs des sous-tâches fournies.
+ *
+ * Structure des dossiers/fichiers créés :
+ * tasks_root/<new_id>/
+ *   timing          (timing sérialisé)
+ *   cmd/
+ *     type         (uint16 TYPE_IF)
+ *     0/          (copie du cmd de la tâche ids[0])
+ *     1/          (copie du cmd de la tâche ids[1])
+ *     [2/]        (copie du cmd de la tâche ids[2] si n==3)
+ *
+ * Retourne 0 si OK, -1 en cas d'erreur.
+ */
 static int create_task_if_on_disk(const char *tasks_root,
                                   uint64_t new_id,
                                   const timing *ti,
