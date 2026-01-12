@@ -20,7 +20,6 @@
  *   - Les timings sont stockés en big-endian grâce aux fonctions de integers.c
  *   - print_timing_human parcourt chaque bit et affiche les indices actifs
  * 
- * Auteur : TALBI Anis
  */
 #include "Timing.h"
 #include "integers.h"

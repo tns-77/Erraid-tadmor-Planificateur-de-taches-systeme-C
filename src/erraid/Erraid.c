@@ -877,7 +877,9 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
 }
 
 
-//supprime récursivement un répertoire et son contenu 
+/*
+ * supprime récursivement un répertoire et son contenu 
+*/
 static int rm_rf(const char *path)
 {
     DIR *d = opendir(path);
@@ -926,7 +928,8 @@ static int rm_rf(const char *path)
 }
 
 
-
+/**
+ *  Supprime une tâche de la mémoire (e->tasks) en fonction de son ID */
 static void remove_task_from_memory(erraid *e, uint64_t taskid)
 {
     if (!e || !e->tasks || e->count == 0) return;
@@ -944,7 +947,10 @@ static void remove_task_from_memory(erraid *e, uint64_t taskid)
         }
     }
 }
-
+/**
+ * Renvoie le plus grand ID de tâche présent en mémoire.
+ * Retourne 0 si aucune tâche en mémoire.
+ */
 static uint64_t next_taskid_in_memory(const erraid *e)
 {
     uint64_t max_id = 0;
@@ -957,7 +963,10 @@ static uint64_t next_taskid_in_memory(const erraid *e)
     return max_id;
 }
 
-
+/**
+ * Renvoie le plus grand ID de tâche présent sur le disque (dans tasks_root).
+ * Retourne 0 si aucun dossier de tâche.
+ */
 static uint64_t next_max_taskid_on_disk(const char *tasks_root)
 {
     DIR *d = opendir(tasks_root);

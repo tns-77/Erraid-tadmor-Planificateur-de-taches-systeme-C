@@ -8,6 +8,10 @@
 #include "Erraid.h"
 #include <bits/getopt_core.h>
 
+/**
+ * Récupère le nom d'utilisateur courant.
+ * Retourne "unknown" si le nom ne peut pas être déterminé. 
+ */
 static const char *get_username(void) {
     const char *u = getenv("USER");
     if (u && u[0] != '\0') return u;
@@ -17,7 +21,11 @@ static const char *get_username(void) {
 
     return "unknown";
 }
-
+/**
+ * Affiche l’aide à l’utilisation à l'utilisateur.
+ *
+ * prog : nom du programme   
+ */
 static void usage(const char *prog) {
     fprintf(stderr,
             "Usage: %s [-F] [-R RUN_DIR] [-P PIPES_DIR]\n"
@@ -26,7 +34,17 @@ static void usage(const char *prog) {
             "  -P PIPES_DIR   : répertoire des tubes (défaut RUN_DIR/pipes)\n",
             prog);
 }
-
+/**
+ * Fonction principale du démon Erraid.
+ *
+ * Initialise Erraid, charge les tâches depuis le répertoire spécifié,
+ * puis entre dans la boucle principale pour gérer les requêtes.
+ *
+ * argc : nombre d’arguments
+ * argv : tableau des arguments
+ *
+ * Retourne 0 en cas de succès, une valeur non nulle en cas d’erreur.
+ */
 int main(int argc, char *argv[]) {
     int foreground = 0;
     const char *run_dir_opt = NULL;
