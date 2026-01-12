@@ -19,6 +19,6 @@ task *load_single_task(const char *task_dir, uint64_t id);
 int erraid_load_tasks(erraid *e, const char *tasks_root);
 
 // Boucle principale : vérifie les timings et exécute si nécessaire
-int erraid_run(erraid *e, const char *tasks_root);
+int erraid_run(erraid *e, const char *tasks_root,const char *pipedir,int foreground );
 
 #endif

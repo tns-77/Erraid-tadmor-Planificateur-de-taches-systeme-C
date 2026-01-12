@@ -4,7 +4,7 @@ Tests/test_arguments/test_arguments
 Tests/test_erraid/test_erraid
 .DS_Store
 .sy5-2025-2026-projet-erraid-autotests.nosync
-
+.nfs*
 # --- Fichiers d'exécutables ---
 *.o
 *.out
@@ -12,7 +12,14 @@ Tests/test_erraid/test_erraid
 *.a
 *.so
 *.dll
-
+erraid
+tadmor
+timing
+argv
+type
+stderr
+stdout
+times-exitcodes
 # Exécutables générés par les tests
 Tests/test_string/test_string
 Tests/test_arguments/test_arguments
