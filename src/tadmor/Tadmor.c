@@ -16,6 +16,7 @@
 #include <getopt.h>
 #include <inttypes.h>
 #include <ctype.h>
+#include <pwd.h>
 
 
 /* Affiche l’aide à l’utilisation à l'utilisateur lorsce qu'il se trompe 
@@ -1129,6 +1130,16 @@ static void free_arguments_local(arguments *a) {
     a->argc = 0;
 }
 
+static const char *get_username(void) {
+    const char *u = getenv("USER");
+    if (u && u[0] != '\0') return u;
+
+    struct passwd *pw = getpwuid(getuid());
+    if (pw && pw->pw_name && pw->pw_name[0] != '\0') return pw->pw_name;
+
+    return "unknown";
+}
+
 
 
 /**
@@ -1179,6 +1190,15 @@ int main(int argc, char *argv[]) {
     char *d_str = NULL;          // ex "1-5" (ou 0-6)
     uint16_t combine_type = 0;   // TYPE_SEQUENCE / TYPE_PIPELINE / TYPE_IF
 
+
+
+     char run_dir[PATH_MAX];
+    char default_pipes_dir[PATH_MAX];
+    if (!pipes_dir) {
+        snprintf(run_dir, sizeof(run_dir), "/tmp/%s/erraid", get_username());
+        snprintf(default_pipes_dir, sizeof(default_pipes_dir), "%s/pipes", run_dir);
+        pipes_dir = default_pipes_dir;
+    }
     // -P pipes_dir ; -p = combine pipeline
     while ((opt = getopt(argc, argv, "P:lx:o:e:r:qcspinqm:H:d:")) != -1) {
         switch (opt) {
@@ -1384,14 +1404,8 @@ int main(int argc, char *argv[]) {
 
         (void)combine_type;
     }
-
-    char run_dir[PATH_MAX];
-    char default_pipes_dir[PATH_MAX];
-    if (!pipes_dir) {
-        snprintf(run_dir, sizeof(run_dir), "/tmp/%s/erraid", get_username());
-        snprintf(default_pipes_dir, sizeof(default_pipes_dir), "%s/pipes", run_dir);
-        pipes_dir = default_pipes_dir;
-    }
+    
+   
 
     int req_fd;
     int rep_fd;
