@@ -1385,9 +1385,11 @@ int main(int argc, char *argv[]) {
         (void)combine_type;
     }
 
+    char run_dir[PATH_MAX];
     char default_pipes_dir[PATH_MAX];
     if (!pipes_dir) {
-        snprintf(default_pipes_dir, sizeof(default_pipes_dir), "pipes");
+        snprintf(run_dir, sizeof(run_dir), "/tmp/%s/erraid", get_username());
+        snprintf(default_pipes_dir, sizeof(default_pipes_dir), "%s/pipes", run_dir);
         pipes_dir = default_pipes_dir;
     }
 
