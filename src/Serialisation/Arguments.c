@@ -146,7 +146,11 @@ void print_arguments(const arguments *a) {
         }
     }
 }
-
+/**
+ * Sérialise une structure arguments vers un descripteur de fichier.
+ *
+ * Écrit ARGC en big-endian, puis chaque chaîne argv[i] sérialisée.
+ */
 int serialize_arguments(int fd, const arguments *args) {
     if (!args) return -1;
 

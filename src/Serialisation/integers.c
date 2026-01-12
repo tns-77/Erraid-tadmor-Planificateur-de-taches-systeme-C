@@ -12,7 +12,6 @@
  *  - read_uint16(fd) / write_uint16(fd, value)
  *   - read_uint8(fd)  / write_uint8(fd, value)
  *
-    * Auteur : TALBI Anis
  */
 #include "integers.h"
 #include <unistd.h>

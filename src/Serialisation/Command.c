@@ -17,6 +17,14 @@ typedef struct {
     char name[NAME_MAX + 1];
 } subdir_t;
 
+/**
+ * Compare deux sous-dossiers en fonction de leur numéro.
+ * Utilisé pour trier les sous-dossiers numériques lors du chargement d'une commande composite.
+ * Retour :
+ *   -1 si a < b
+ *    1 si a > b
+ *    0 si a == b
+ */
 static int cmp_subdir(const void *a, const void *b) {
     const subdir_t *sa = (const subdir_t *)a;
     const subdir_t *sb = (const subdir_t *)b;
@@ -186,7 +194,14 @@ command *command_load_from_directory(const char *dir){
 
 
 
-
+/**
+ * Libère récursivement la mémoire des sous-commandes d'une commande composite.
+ * Fonctionnement :
+ *   - Si TYPE_SIMPLE → libère les arguments
+ *   - Si composite → appelle récursivement sur chaque sous-commande et libère le tableau cmds
+ * Retour :
+ *   0 si succès, -1 si cmd est NULL
+ */
 static int  command_free_rec(command *cmd) {
     if (!cmd) return -1 ;
 
@@ -202,7 +217,14 @@ static int  command_free_rec(command *cmd) {
     }
     return 0 ;  
 }
-
+/**
+ * Libère complètement une commande et toutes ses sous-commandes.
+ * Fonctionnement :
+ *   - appelle command_free_rec pour libérer le contenu
+ *   - libère la structure cmd elle-même
+ * Retour :
+ *   0 si succès, -1 si cmd est NULL
+ */
 int command_free(command *cmd) {
     if (!cmd) return -1 ;
 
@@ -242,12 +264,23 @@ void print_command(const command *cmd, int level) {
 }
 
 /**
- * Fonction de départ pour afficher une commande sans préciser de niveau.
+ * Affiche une commande depuis la racine sans préciser de niveau.
+ * Fonctionnement :
+ *   - appelle print_command avec level = 0
  */
 void print_command_tree(const command *cmd) {
     print_command(cmd, 0);
 }
 
+/**
+ * Désérialise une commande depuis un descripteur de fichier et remplit la structure cmd.
+ * Fonctionnement :
+ *   - lit le type de la commande
+ *   - si TYPE_SIMPLE → lit les arguments via make_arguments_fd
+ *   - si composite → lit le nombre de sous-commandes et les désérialise récursivement
+ * Retour :
+ *   0 si succès, -1 si erreur
+ */
 int deserialize_command(int fd, command *cmd) {
     if (!cmd) {
         return -1;
@@ -293,6 +326,15 @@ int deserialize_command(int fd, command *cmd) {
     return 0;
 }
 
+/**
+ * Sérialise une commande  cmd vers un descripteur de fichier fd .
+ * Fonctionnement :
+ *   - écrit le type de la commande
+ *   - si TYPE_SIMPLE → sérialise les arguments
+ *   - si composite → écrit le nombre de sous-commandes et les sérialise récursivement
+ * Retour :
+ *   0 si succès, -1 si erreur
+ */
 int serialize_command(int fd, const command *cmd) {
     if (!cmd) return -1;
 

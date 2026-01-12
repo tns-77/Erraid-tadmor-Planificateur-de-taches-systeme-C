@@ -20,7 +20,6 @@
  *   - Les timings sont stockés en big-endian grâce aux fonctions de integers.c
  *   - print_timing_human parcourt chaque bit et affiche les indices actifs
  * 
- * Auteur : TALBI Anis
  */
 #include "Timing.h"
 #include "integers.h"
@@ -89,7 +88,10 @@ timing make_timing_from_lists(const int *minutes, int nb_min,
         t.daysOfWeek |= (1U << days[i]);
     return t;
 }
-
+/** */
+/**
+ * Réinitialise un timing.
+ */
 void timing_reset(timing *t) {
     if(t) {
         t->minutes = 0;
