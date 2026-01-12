@@ -707,30 +707,22 @@ static void print_reply(uint16_t opcode, const reply *rep) {
  *
  * @return 0 en cas de succès, -1 en cas d’erreur
  */
-static int open_pipes(const char *pipes_dir, int *req, int *rep) {
+static int open_request_pipe(const char *pipes_dir) {
     char req_path[PATH_MAX];
-    char rep_path[PATH_MAX];
-
     snprintf(req_path, sizeof(req_path), "%s/%s", pipes_dir, "erraid-request-pipe");
+
+    int fd = open(req_path, O_WRONLY);
+    if (fd < 0) perror("open request pipe");
+    return fd;
+}
+
+static int open_reply_pipe(const char *pipes_dir) {
+    char rep_path[PATH_MAX];
     snprintf(rep_path, sizeof(rep_path), "%s/%s", pipes_dir, "erraid-reply-pipe");
 
-    int req_fd = open(req_path, O_WRONLY);
-    if (req_fd < 0) {
-        perror("open request pipe");
-        return -1;
-    }
-
-    int rep_fd = open(rep_path, O_RDONLY);
-    if (rep_fd < 0) {
-        perror("open reply pipe");
-        close(req_fd);
-        return -1;
-    }
-
-    *req = req_fd;
-    *rep = rep_fd;
-
-    return 0;
+    int fd = open(rep_path, O_RDONLY);
+    if (fd < 0) perror("open reply pipe");
+    return fd;
 }
 
 /**
@@ -1410,11 +1402,11 @@ int main(int argc, char *argv[]) {
     int req_fd;
     int rep_fd;
 
-    if(open_pipes(pipes_dir, &req_fd, &rep_fd) < 0) {
-        perror("open pipes");
+     req_fd = open_request_pipe(pipes_dir);
+    if (req_fd < 0) {
         free_arguments_local(&a);
         free(ids);
-        return -1;
+        return 1;
     }
 
     int sr = send_request_full(opcode, req_fd, taskid,
@@ -1431,6 +1423,13 @@ int main(int argc, char *argv[]) {
             free(ids);
             return 1;
         }
+        rep_fd = open_reply_pipe(pipes_dir);
+        if (rep_fd < 0) {
+            free_arguments_local(&a);
+            free(ids);
+            return 1;
+        }
+
 
     int exit_code = 0;
     reply *rep = read_reply(opcode, rep_fd);

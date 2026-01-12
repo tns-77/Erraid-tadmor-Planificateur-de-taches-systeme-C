@@ -52,7 +52,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 
-static int handle_request(int req_fd, int rep_fd, erraid *e,const char* task_root);
+static int handle_request(int req_fd, const char*rep, erraid *e,const char* task_root);
 static int rm_rf(const char *path);
 static void remove_task_from_memory(erraid *e, uint64_t taskid);
 static int mkdir_p(const char *path, mode_t mode);
@@ -352,11 +352,6 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
         int req_fd = open(request_pipe, O_RDWR );
     if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
 
-    //mis en rdwr pour éviter les blockae
-        int rep_fd = open(reply_pipe, O_RDWR);
-        if (rep_fd < 0) { perror("ouverture reply_pipe"); exit(1); }
-
-
 
      /* --- Fin ouverture des pipes  ---*/     
     
@@ -380,7 +375,7 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
         }
 
         if (r > 0 && FD_ISSET(req_fd, &rfds)) {
-                int stop =handle_request(req_fd, rep_fd, e,tasks_root);
+                int stop =handle_request(req_fd, reply_pipe, e,tasks_root);
                 if (stop) break;
 
         }
@@ -440,7 +435,6 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
             next_tick += 60;
         }
     }
-    close(rep_fd);
 
     close(req_fd);
     return 0;
@@ -482,6 +476,8 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
         close(fd);
         write_uint16(rep_fd, ANSTYPE_ER);
         write_uint16(rep_fd, 0x4E52); // 'NR'
+             close(rep_fd);
+
         return;
     }
 
@@ -496,6 +492,8 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
             close(fd);
             write_uint16(rep_fd, ANSTYPE_ER);
             write_uint16(rep_fd, 0x4E52); // 'NR'
+             close(rep_fd);
+
             return;
         }
 
@@ -519,6 +517,8 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
         write(rep_fd, buf, sze);
 
     free(buf);
+     close(rep_fd);
+
 }
 
 
@@ -533,11 +533,13 @@ static void send_output_file_or_error(int rep_fd, uint64_t taskid, const char *f
  * rep_fd : descripteur du pipe de réponse
  */
  
-static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_root) {
+static int handle_request(int req_fd,const char *reply_pipe , erraid *e, const char *tasks_root) {
     uint16_t opcode = read_uint16(req_fd);
     request req;
     req.opcode = opcode;
     req.taskid = 0;
+    int rep_fd = open(reply_pipe, O_WRONLY);
+    if (rep_fd < 0) {close(rep_fd); perror("open reply"); return 0; }
 
     if (req.opcode == OPCODE_TIMES ||
     req.opcode == OPCODE_STDOUT ||
@@ -565,12 +567,14 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
                 // TIMING
                 if (write_timing(rep_fd, t->timing) < 0) {
                     fprintf(stderr, "[ERREUR] serialize_timing\n");
+                    close(rep_fd); 
                     return 0;
                 }
             
                 // COMMAND
                 if (serialize_command(rep_fd, t->cmd) < 0) {
                     fprintf(stderr, "[ERREUR] serialize_command\n");
+                    close(rep_fd); 
                     return 0;
                 }
             } 
@@ -618,6 +622,7 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
                 close(fd); 
                 write_uint16(rep_fd, ANSTYPE_ER);
                  write_uint16(rep_fd, ERRCODE_NF);
+                 
                   break; }
             lseek(fd, 0, SEEK_SET);
             uint32_t nbruns = sz / (8+2); // 8+2 = 10 octets par run
@@ -630,8 +635,8 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
                 write_uint64(rep_fd, time);
                 write_uint16(rep_fd, code);
             }
-        
             close(fd);
+           
             break;
             
         case OPCODE_STDOUT: {
@@ -846,7 +851,7 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
             write_uint16(rep_fd, ANSTYPE_ER);
             write_uint16(rep_fd, ERRCODE_NF);
             fprintf(stderr, "[ERREUR] Requête COMBINE a echoué\n");
-
+    
             break;
         }
 
@@ -894,11 +899,13 @@ static int handle_request(int req_fd, int rep_fd, erraid *e, const char *tasks_r
         case OPCODE_TERMINATE:
         printf("TERMINATE\n");
         write_uint16(rep_fd, ANSTYPE_OK);
+        close(rep_fd); 
         return 1;
         default:
             fprintf(stderr,"[ERREUR] Requête inconnue: 0x%X\n", req.opcode);
             break;
     }
+    close(rep_fd); 
     return 0;
 
 }
