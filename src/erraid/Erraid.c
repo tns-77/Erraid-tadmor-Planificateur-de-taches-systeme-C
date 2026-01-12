@@ -349,11 +349,14 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
      /* --- Fin création des pipes --- */ 
 
      /* --- Ouverture des pipes --- */
-    int req_fd = open(request_pipe, O_RDONLY);
-    if (req_fd < 0) {
-        perror("ouverture request_pipe");
-        exit(1);
-    }
+        int req_fd = open(request_pipe, O_RDWR );
+    if (req_fd < 0) { perror("oouverture request_pipe"); exit(1); }
+
+    //mis en rdwr pour éviter les blockae
+        int rep_fd = open(reply_pipe, O_RDWR);
+        if (rep_fd < 0) { perror("ouverture reply_pipe"); exit(1); }
+
+
 
      /* --- Fin ouverture des pipes  ---*/     
     
@@ -377,13 +380,9 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
         }
 
         if (r > 0 && FD_ISSET(req_fd, &rfds)) {
-            int rep_fd = open(reply_pipe, O_WRONLY);
-            if (rep_fd < 0) { perror("open reply_pipe"); continue; }
+                int stop =handle_request(req_fd, rep_fd, e,tasks_root);
+                if (stop) break;
 
-            int stop = handle_request(req_fd, rep_fd, e, tasks_root);
-
-            close(rep_fd);              // <<< CRUCIAL : EOF côté client/test
-            if (stop) break;
         }
        
         /* --- Fin gestion des requêtes --- */
@@ -441,6 +440,7 @@ int erraid_run(erraid *e, const char *tasks_root, const char *pipedir,int foregr
             next_tick += 60;
         }
     }
+    close(rep_fd);
 
     close(req_fd);
     return 0;

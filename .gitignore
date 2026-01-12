@@ -14,7 +14,12 @@ Tests/test_erraid/test_erraid
 *.dll
 erraid
 tadmor
-
+timing
+argv
+type
+stderr
+stdout
+times-exitcodes
 # Exécutables générés par les tests
 Tests/test_string/test_string
 Tests/test_arguments/test_arguments

@@ -1190,15 +1190,15 @@ int main(int argc, char *argv[]) {
     char *d_str = NULL;          // ex "1-5" (ou 0-6)
     uint16_t combine_type = 0;   // TYPE_SEQUENCE / TYPE_PIPELINE / TYPE_IF
 
-
-
-     char run_dir[PATH_MAX];
+    char run_dir[PATH_MAX];
     char default_pipes_dir[PATH_MAX];
     if (!pipes_dir) {
         snprintf(run_dir, sizeof(run_dir), "/tmp/%s/erraid", get_username());
         snprintf(default_pipes_dir, sizeof(default_pipes_dir), "%s/pipes", run_dir);
         pipes_dir = default_pipes_dir;
     }
+
+     
     // -P pipes_dir ; -p = combine pipeline
     while ((opt = getopt(argc, argv, "P:lx:o:e:r:qcspinqm:H:d:")) != -1) {
         switch (opt) {
